@@ -12,7 +12,8 @@ Extender el módulo Contactos de Odoo con un botón **Update from SII** (Actuali
 - Extensión de `res.partner` mediante un addon independiente, sin modificar el núcleo de Odoo.
 - Botón en la cabecera del formulario de contacto, según las referencias visuales del proyecto.
 - Normalización y validación del RUT mediante módulo 11.
-- Consulta a una fuente autorizada de datos tributarios.
+- Consulta prioritaria a una base MySQL de contribuyentes (caché persistente por RUT).
+- Consulta a una fuente autorizada de datos tributarios únicamente ante ausencia de datos reutilizables, expiración o refresco explícito autorizado.
 - Actualización de campos disponibles, preservando los datos existentes cuando la fuente no entregue valores.
 - Notificación de éxito, coincidencia parcial, ausencia de resultados o error.
 
@@ -37,11 +38,12 @@ Los nombres técnicos de los campos de localización deben verificarse en la ins
 
 1. El usuario abre un contacto e ingresa su RUT.
 2. Pulsa **Update from SII**.
-3. El backend valida el RUT y consulta el proveedor configurado.
-4. Verifica que el RUT devuelto coincida exactamente con el solicitado.
-5. Normaliza los datos y compara los campos compatibles con los actuales.
-6. Completa campos vacíos automáticamente. Como política inicial de seguridad, los valores existentes que difieran se presentan para confirmación antes de sobrescribirlos.
-7. Informa qué campos se actualizaron, cuáles quedaron intactos y por qué.
+3. El backend valida y normaliza el RUT y busca el registro en MySQL.
+4. Si existe un registro reutilizable, utiliza sus datos sin consultar los orígenes.
+5. Si no existe o requiere actualización, consulta el proveedor configurado y verifica la coincidencia exacta del RUT.
+6. Normaliza y persiste la respuesta válida en MySQL mediante upsert por RUT; conserva valores previos cuando la respuesta no los incluya.
+7. Compara los campos compatibles con los actuales y completa los vacíos automáticamente; los conflictos requieren confirmación.
+8. Informa qué campos se actualizaron y si la fuente fue MySQL o el proveedor externo.
 
 Si no existe coincidencia inequívoca o falla la consulta, no se modifica el contacto.
 
@@ -49,17 +51,40 @@ Si no existe coincidencia inequívoca o falla la consulta, no se modifica el con
 
 ```mermaid
 flowchart TD
-    A[Formulario Contactos] --> B[Botón Update from SII]
-    B --> C[Servicio Odoo: validación RUT]
-    C --> D[Adaptador de proveedor]
-    D --> E[Fuente tributaria autorizada]
-    E --> D
-    D --> F[Normalización y comparación]
-    F --> G[Actualización segura de res.partner]
-    G --> H[Notificación al usuario]
+    A[Formulario Contactos] --> B[Update from SII]
+    B --> C[Validación RUT]
+    C --> D[Repositorio MySQL]
+    D --> E{Registro reutilizable?}
+    E -->|Sí| F[Datos almacenados]
+    E -->|No| G[Adaptador de proveedor]
+    G --> H[Fuente tributaria autorizada]
+    H --> I[Validación y normalización]
+    I --> J[Upsert MySQL]
+    J --> F
+    F --> K[Comparación y actualización res.partner]
+    K --> L[Notificación]
 ```
 
 Separar interfaz, lógica de negocio y adaptador de datos para permitir cambios de proveedor sin modificar la vista.
+
+## Persistencia MySQL y estrategia cache-aside
+
+MySQL será una base externa e independiente de PostgreSQL, que sigue siendo la base nativa de Odoo. El backend consultará primero MySQL y solo recurrirá al origen cuando corresponda. El acceso se encapsulará detrás de un repositorio de contribuyentes; no se expondrán credenciales al navegador.
+
+### Modelo lógico propuesto
+
+| Tabla | Campos principales |
+| --- | --- |
+| `taxpayers` | RUT canónico (clave primaria), razón social, tipo contribuyente, giro, dirección, comuna, región, país, código postal, correo DTE, proveedor, fecha de obtención, fecha de actualización, expiración opcional |
+| `taxpayer_queries` | ID, RUT, fecha, origen (cache/proveedor), resultado, duración, código de error no sensible |
+
+- Cada consulta válida registra un evento de auditoría, incluso cuando se resuelve desde caché. No guardar respuestas completas ni duplicar datos tributarios en el historial.
+- Un registro único por RUT normalizado; usar upsert atómico y control de concurrencia para evitar consultas externas simultáneas innecesarias.
+- Política propuesta: reutilización inmediata y TTL configurable (valor por definir); permitir refresco explícito autorizado. No renovar la vigencia solo por leer desde MySQL.
+- No almacenar fallos transitorios como datos válidos. Ante indisponibilidad del origen, informar si se dispone de datos históricos; no utilizarlos silenciosamente como vigentes.
+- Si MySQL falla, informar el error y evitar consultas externas automáticas que no puedan persistirse, como política inicial.
+- Aplicar permisos, TLS cuando corresponda, backups, retención configurable y minimización de datos. Verificar que las condiciones del proveedor permitan almacenamiento y reutilización.
+- Configuración prevista: MYSQL_HOST, MYSQL_PORT, MYSQL_DATABASE, MYSQL_USER, MYSQL_PASSWORD; secretos fuera de Git. Driver Python y mecanismo de migraciones por definir.
 
 ## Estructura prevista
 
@@ -72,10 +97,13 @@ Odoo-feat-SII-GetData/
 │       ├── __manifest__.py
 │       ├── models/
 │       ├── services/
+│       ├── repositories/
 │       ├── views/
 │       ├── security/
 │       ├── wizards/
 │       └── tests/
+├── database/
+│   └── migrations/
 └── docs/
 ```
 
@@ -94,6 +122,12 @@ No se presupone que exista una API pública oficial del SII que entregue todos l
 - No sobrescribir información válida con valores nulos ni seleccionar arbitrariamente una actividad o dirección ante ambigüedad.
 
 ## Criterios de aceptación
+
+- Primera consulta exitosa: obtiene datos del origen y persiste un registro MySQL.
+- Segunda consulta del mismo RUT con registro reutilizable: cero llamadas externas y mismos datos disponibles.
+- Variantes de formato del mismo RUT: una sola clave de caché.
+- Refresco: actualiza el registro existente sin duplicarlo ni borrar campos ausentes.
+- Fallos del proveedor no crean registros tributarios válidos; cada consulta se audita cuando MySQL está disponible.
 
 - RUT válido y coincidencia exacta: se completan los campos disponibles y vacíos.
 - RUT inválido, inexistente o distinto: no se modifica el contacto.
@@ -121,6 +155,9 @@ Las tareas, cambios de estado, bloqueos y referencias a commits/PR deberán sinc
 | SII-08 | Implementar configuración, permisos y observabilidad | Pendiente |
 | SII-09 | Ejecutar pruebas unitarias e integración | Pendiente |
 | SII-10 | Documentar instalación y preparar release | Pendiente |
+| SII-12 | Diseñar esquema MySQL y migraciones | Pendiente |
+| SII-13 | Implementar repositorio, caché y auditoría de consultas | Pendiente |
+| SII-14 | Probar cache hit/miss, concurrencia y refresco | Pendiente |
 | SII-11 | Validar API del tablero y sincronizar seguimiento | Bloqueado: contrato y credenciales pendientes de verificar |
 
 Estos IDs son referencias propuestas, no identificadores de tarjetas creadas en el tablero.
