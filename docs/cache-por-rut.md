@@ -46,3 +46,26 @@ Para repetir la validación con MariaDB usar la migración 001 y las fichas
 de database/fixtures/mock.sql en una base de ensayo. Leer cada RUT dos veces
 en modo simulado y comparar la ficha completa incluidas sus fechas. La misma
 clave bajo una fuente real no debe devolver el registro de prueba.
+
+## Coordinación del refresco
+
+api/cache_flow.py recibe una versión verificada disponible localmente. Una
+ficha vigente se devuelve sin consultar el manifiesto remoto. Si falta o venció,
+se pide un bloqueo MariaDB por RUT con espera máxima de cuatro segundos y se
+repite la lectura en una nueva instantánea. Todos los procesos deben usar la
+misma instancia de MariaDB. No reutilizar conexiones del pool con bloqueos activos.
+
+El proveedor recibe el RUT canónico. Una respuesta ausente devuelve None.
+Una respuesta simulada, de otra fuente, versión o RUT se rechaza. La función
+persist(provider, data) debe validar el contenido y confirmar la transacción
+antes de devolver True. Después se vuelve a leer la ficha persistida. La función
+no modifica contactos ni devuelve directamente el objeto recibido del proveedor.
+
+- CacheUnavailable indica un fallo de lectura, bloqueo o persistencia. Detener
+  el flujo y no reintentar automáticamente contra el proveedor.
+- SourceUnavailable.has_history indica si había una ficha anterior. Mostrar
+  el aviso sin aplicar sus datos. Un manifiesto vencido no sirve como respaldo.
+
+La integración HTTP queda pendiente del escritor SII-13b, la versión autorizada
+y la política de expiración. En el manejo de errores, exponer solo mensajes
+controlados, nunca las excepciones internas ni la ficha histórica.
