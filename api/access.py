@@ -36,7 +36,7 @@ def exhausted(cursor, key, now):
     return counts["daily"] >= key["daily_limit"] or counts["monthly"] >= key["monthly_limit"]
 
 
-def serve(cursor, env, headers, handler, scope="mock:read", endpoint=None):
+def serve(cursor, env, headers, handler, scope="mock:read", endpoint=None, audit=None):
     """Usar una conexión exclusiva en autocommit. Serializar por cliente hasta registrar.
 
     Las cuotas se comparten entre rutas: el bloqueo es por cliente, no por ruta.
@@ -69,7 +69,10 @@ def serve(cursor, env, headers, handler, scope="mock:read", endpoint=None):
             result = handler()
         duration = int((time.monotonic() - start) * 1000)
         key_id, code = key["id"] if key else None, int(result[0][:3])
-        if endpoint is None:
+        if audit and audit.get("rut"):
+            cursor.execute("CALL api_log_lookup(%s,%s,%s,%s,%s,%s)",
+                           (key_id, code, duration, stamp, audit["rut"], audit["source"]))
+        elif endpoint is None:
             cursor.execute("CALL api_log_mock(%s,%s,%s,%s)", (key_id, code, duration, stamp))
         else:
             cursor.execute("CALL api_log_request(%s,%s,%s,%s,%s)",

@@ -40,7 +40,7 @@ def public_record(row):
     return nominas.to_response(item, {"source": PROVIDER, "version": row["data_version"]})
 
 
-def lookup(rut, options, connect):
+def lookup(rut, options, connect, audit=None):
     version = options.get("version")
     hours = options.get("ttl_hours")
     if not isinstance(version, str) or not version.strip() or type(hours) is not int or hours <= 0:
@@ -56,6 +56,8 @@ def lookup(rut, options, connect):
             raise CacheUnavailable("No se pudo verificar la fuente") from None
         if not source or not source["enabled"] or source["cache_ttl_hours"] == 0:
             raise CacheUnavailable("Fuente de caché no habilitada")
+        if audit is not None:
+            audit["source"] = "API"
         return nominas.lookup(key)
 
     row = resolve(connect, rut, PROVIDER, fetch, partial(save_taxpayer, connect),

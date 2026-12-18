@@ -70,10 +70,12 @@ def preview(env, headers, real=False):
                          charset="utf8mb4", connect_timeout=4, read_timeout=6,
                          cursorclass=pymysql.cursors.DictCursor) as con, con.cursor() as cur:
         if real:
+            audit = {} if config.get("query_audit") is True else None
+
             def handle():
                 options = config.get("taxpayer_cache")
                 if options is None:
-                    return query(env, cur, True)
+                    return query(env, cur, True, audit=audit)
 
                 def connect():
                     return pymysql.connect(
@@ -83,13 +85,13 @@ def preview(env, headers, real=False):
                         autocommit=False, cursorclass=pymysql.cursors.DictCursor,
                     )
 
-                return query(env, cur, True, (options, connect))
+                return query(env, cur, True, (options, connect), audit)
 
-            return serve(cur, env, headers, handle, "sii:read", REAL_ROUTE)
+            return serve(cur, env, headers, handle, "sii:read", REAL_ROUTE, audit)
         return serve(cur, env, headers, lambda: query(env, cur))
 
 
-def query(env, cur, real=False, cache=None):
+def query(env, cur, real=False, cache=None, audit=None):
     try:
         length = int(env.get("CONTENT_LENGTH") or 0)
         if not 0 < length <= 256:
@@ -101,8 +103,10 @@ def query(env, cur, real=False, cache=None):
     if not rut:
         return "400 Bad Request", {"error": "RUT inválido"}
     if real:
+        if audit is not None:
+            audit.update(rut=rut, source="CACHE" if cache else "API")
         try:
-            data = cache_api.lookup(rut, *cache) if cache else nominas.lookup(rut)
+            data = cache_api.lookup(rut, *cache, audit=audit) if cache else nominas.lookup(rut)
         except cache_api.SourceUnavailable as exc:
             return "503 Service Unavailable", {"error": str(exc), "has_history": exc.has_history}
         except cache_api.CacheUnavailable:

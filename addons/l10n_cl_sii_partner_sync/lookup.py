@@ -2,6 +2,7 @@ import re
 
 import requests
 
+ENDPOINT = "https://getcontribuyentes.maurocastro.cl/api/v1/contribuyentes"
 
 REGIONS = dict(zip(
     "I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI".split(),
@@ -31,7 +32,7 @@ def normalize(value):
 
 def fetch(rut, key):
     response = requests.post(
-        "https://getcontribuyentes.maurocastro.cl/api/v1/contribuyentes",
+        ENDPOINT,
         headers={"Authorization": "Bearer " + key}, json={"rut": rut},
         timeout=(4, 12), allow_redirects=False,
     )

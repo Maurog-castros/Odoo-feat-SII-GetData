@@ -183,6 +183,33 @@ Requiere:
   Si S3 falla, la API responde 503 y el registro del servidor muestra solo el tipo de error, sin URL firmada ni clave.
 - La migración `003_api_log_request.sql` y `EXECUTE` sobre `api_log_request` para el usuario web.
 
+### Auditoría de consultas por RUT
+
+En TEST, aplicar una vez `database/migrations/004_query_audit.sql` después de 003.
+Conceder al usuario web `EXECUTE` sobre `api_log_lookup` y conservar el permiso de
+`api_log_request`. Usar la conexión exclusiva en autocommit que abre la API.
+Activar con `"query_audit": true` en el archivo privado `.siimock.json`.
+Para volver al registro de accesos simple, retirar esa opción. Los eventos históricos se conservan.
+
+Cada consulta autorizada con RUT válido genera un acceso y un evento tributario
+unidos por `taxpayer_queries.request_id`. El procedimiento confirma ambos o revierte
+ambos. La escritura de la caché es independiente. Si falla la auditoría, la API
+devuelve 503. Los rechazos por autenticación, permisos, formato o cuota se registran
+solo como accesos. El RUT queda en la tabla tributaria, que requiere acceso restringido.
+No se almacenan respuestas completas ni claves en los eventos.
+
+Para probar con caché, consultar dos veces un RUT nuevo con y sin puntos y revisar
+los registros recientes de la aplicación TEST. Se esperan dos accesos 200, primero
+`API` y después `CACHE`. Un 404 indica ausencia de ficha y un 503 indica error.
+
+```sql
+SELECT l.id, l.client_id, l.http_status, q.source, q.result, q.error_code
+FROM api_request_logs l
+LEFT JOIN taxpayer_queries q ON q.request_id = l.id
+WHERE l.endpoint = '/api/v1/contribuyentes'
+ORDER BY l.id DESC LIMIT 20;
+```
+
 ## Seguridad y operación
 
 - Credenciales únicamente en configuración protegida del servidor; nunca en Git, logs ni JavaScript del navegador.
