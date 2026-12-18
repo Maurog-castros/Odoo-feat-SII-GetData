@@ -36,7 +36,11 @@ Los estados 401, 403 y 429 indican credencial inválida, permiso insuficiente o 
 
 ## Panel privado
 
-Abrir [el panel del hosting](https://getcontribuyentes.maurocastro.cl/admin) con la clave administrativa de producción. La copia local se identifica como `SII_ADMIN_HOSTING_KEY`. La clave del panel local y las credenciales de consumo de la API no sirven para acceder al hosting.
+Abrir [Auditoría de consultas](https://cimientodigital.cl/sii-api/admin) con la clave administrativa de hosting. La copia local se identifica como `SII_ADMIN_HOSTING_KEY`. La clave del panel local y las credenciales de consumo de la API no sirven para acceder al hosting.
+
+El panel muestra el mes en curso en UTC. Se puede filtrar por sitio, resultado y fechas inclusivas de hasta 93 días. El resumen incluye todas las solicitudes registradas del periodo y el historial muestra las 100 más recientes con ruta, estado y duración. Las cuotas diarias y mensuales se muestran aparte. Los registros sin origen tributario vinculado no suman en las columnas API y caché. El panel omite RUT, correos y credenciales.
+
+Para distinguir sitios, registrar una aplicación en `api_clients` por sitio y entorno, con sus propias claves. En el archivo privado `.siimock.json`, el objeto opcional `"sites": {"1": "odoo.ejemplo.cl"}` vincula el ID del cliente con su dominio visible. El nombre de la aplicación identifica a los clientes sin dominio configurado. No reutilizar un ID entre sitios. El panel atribuye el consumo al cliente de la clave y no puede separar retrospectivamente el tráfico de una credencial compartida. La etiqueta de dominio no concede permisos CORS. El acceso directo desde navegador sigue limitado al origen autorizado para DEV.
 
 Con Python, python-dotenv y mysql-connector-python instalados, ejecutar `python -m scripts.admin_local` desde la raíz en Windows. Abrir [el panel local](http://127.0.0.1:8787/admin). El primer arranque genera `SII_ADMIN_KEY` en el archivo local `.env`. No compartir ese archivo. El panel lee métricas en una transacción de solo lectura y guarda las sesiones en el perfil local. Expiran a los 30 minutos.
 
@@ -47,7 +51,7 @@ El acceso de hosting permanece deshabilitado sin el archivo privado `~/.sii-priv
 Solo los cambios de `api/` enviados a `main` activan `.github/workflows/deploy.yml`. También se puede ejecutar manualmente desde Actions en esa rama. El proceso prueba la aplicación con Python 3.11, publica por FTPS los archivos versionados de `api/` admitidos por `scripts/deploy.py` y actualiza `tmp/restart.txt` para reiniciar Passenger.
 
 Desde el 2026-12-18 la API se publica en el hosting `petrinov`, app CloudLinux `sii_api_app`, URL [https://cimientodigital.cl/sii-api](https://cimientodigital.cl/sii-api/api/v1/health), y usa la base `petrinov_sii_odoo`.
-Se usa el host TLS `powercp4.zglobalhost.com`. Antes de escribir, se compara la revisión remota con Git y se detiene el proceso ante diferencias no integradas. Solo se transfieren archivos modificados y la revisión. La cuenta FTPS debe tener como raíz `/home/petrinov/sii_api_app`. Los secretos de GitHub Actions son `SII_API_FTPS_HOST`, `SII_API_FTPS_USER` y `SII_API_FTPS_PASSWORD`. Sin ellos, el flujo se detiene antes de publicar.
+Se usa el host TLS `powercp4.zglobalhost.com`. Antes de escribir, se compara la revisión remota con Git y se detiene el proceso ante diferencias no integradas. Solo se transfieren archivos modificados y la revisión. El destino es `/home/petrinov/sii_api_app`. Si la sesión abre el directorio de la cuenta, el script entra en `sii_api_app` y verifica el destino. Los secretos de GitHub Actions son `SII_API_FTPS_HOST`, `SII_API_FTPS_USER` y `SII_API_FTPS_PASSWORD`. Sin ellos, el flujo se detiene antes de publicar.
 Los secretos `FTPS_*` corresponden al hosting anterior (`getcontribuyentes.maurocastro.cl`). Eliminarlos cuando se retire esa API. El flujo verifica que la ruta de estado devuelva la revisión publicada. Esta prueba comprueba el proceso web y no consulta MariaDB.
 
 Las migraciones SQL, los secretos y el addon se gestionan aparte. El despliegue conserva los archivos remotos que desaparezcan de Git. Revisar las bajas manualmente. Para revertir una actualización, revertir el commit en Git y publicar la reversión en `main`.
