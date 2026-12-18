@@ -1,14 +1,27 @@
-"""Read-only reporting on API requests. All boundaries are UTC."""
+"""Read-only reporting on API requests. Santiago calendar dates, UTC database timestamps."""
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from urllib.parse import parse_qs
+from zoneinfo import ZoneInfo
+
+SANTIAGO = ZoneInfo("America/Santiago")
+
+
+def utc_start(day):
+    midnight = datetime.combine(day, datetime.min.time(), tzinfo=SANTIAGO)
+    return midnight.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def local_time(stamp):
+    return stamp.replace(tzinfo=timezone.utc).astimezone(SANTIAGO)
+
 
 RESULTS = {"": "Todos", "200": "Con ficha", "404": "Sin ficha", "429": "Cuota agotada",
            "denied": "Acceso denegado", "400": "Solicitud inválida", "5xx": "Error del servicio"}
 
 
 def filters(query, today=None):
-    today = today or datetime.now(timezone.utc).date()
+    today = today or datetime.now(SANTIAGO).date()
     args = {k: v[0] for k, v in parse_qs(query).items()}
     start = date.fromisoformat(args.get("from", today.replace(day=1).isoformat()))
     end = date.fromisoformat(args.get("to", today.isoformat()))
@@ -24,7 +37,7 @@ def filters(query, today=None):
 def report(cur, selection, sources=True):
     start, end, site, result = selection
     where = "l.created_at >= %s AND l.created_at < %s"
-    params = [start, end + timedelta(days=1)]
+    params = [utc_start(start), utc_start(end + timedelta(days=1))]
     if site:
         where += " AND l.client_id=%s" if site != "0" else " AND l.client_id IS NULL"
         if site != "0":
@@ -89,12 +102,12 @@ def render(clients, selection, summary, events, sites, sources=True):
             return "Prueba"
         return {"CACHE": "Caché", "API": "API"}.get(r["origin"], "Sin dato")
 
-    history = table(["Sitio y aplicación", "Fecha UTC", "Ruta", "Origen", "Estado", "Duración"],
-                    ([title(r), r["created_at"].strftime("%d/%m/%Y %H:%M:%S"), escape(r["endpoint"]),
+    history = table(["Sitio y aplicación", "Fecha y hora de Santiago", "Ruta", "Origen", "Estado", "Duración"],
+                    ([title(r), local_time(r["created_at"]).strftime("%d/%m/%Y %H:%M:%S"), escape(r["endpoint"]),
                       origin(r), f'<b class="{"off" if r["http_status"] >= 400 else ""}">{r["http_status"]}</b>',
                       f'{r["duration_ms"]} ms'] for r in events))
     return f"""<main><h1>Auditoría de consultas</h1>
-    <p>Uso por sitio según la aplicación autenticada · Fechas en UTC · Hasta 93 días</p>
+    <p>Uso por sitio según la aplicación autenticada · Hora de Santiago de Chile · Hasta 93 días</p>
     <form class="filters" method="get">
     <label>Desde<input required type="date" name="from" value="{start}"></label>
     <label>Hasta<input required type="date" name="to" value="{end}"></label>

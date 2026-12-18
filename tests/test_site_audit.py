@@ -1,7 +1,7 @@
 from datetime import date, datetime
 import sqlite3
 import unittest
-from api.site_audit import filters, report, render
+from api.site_audit import filters, report, render, local_time, utc_start
 from scripts.deploy import pending
 from unittest.mock import patch
 
@@ -33,6 +33,12 @@ class Cursor:
 
 
 class AuditTests(unittest.TestCase):
+    def test_santiago_clock(self):
+        self.assertEqual(local_time(datetime(2026,12,18,9,56,49)).isoformat(),
+                         "2026-12-18T06:56:49-03:00")
+        self.assertEqual(utc_start(date(2026,7,1)), datetime(2026,7,1,4))
+        self.assertEqual(utc_start(date(2026,12,1)), datetime(2026,12,1,3))
+
     def test_filters(self):
         for query in ["site=0+OR+1", "result=201", "from=2025-01-01", "to=2027-02-01"]:
             with self.assertRaises(ValueError):
@@ -43,10 +49,12 @@ class AuditTests(unittest.TestCase):
         self.addCleanup(cur.db.close)
         selection = filters("to=2026-12-17&site=1", date(2026,12,18))
         totals, events = report(cur, selection)
-        self.assertEqual(len(events), 1)
+        self.assertEqual(len(events), 2)
+        self.assertEqual(totals[0]["external"], 1)
         self.assertEqual(totals[0]["cached"], 1)
         page = render([dict(id=1,name="<script>",environment="DEV")], selection, totals, events, {})
         self.assertNotIn("<script>", page)
+        self.assertIn("17/12/2026 21:00:00", page)
         for query, status in [("site=2",429),("site=0&result=denied",401),("result=404",404)]:
             rows = report(cur, filters(query,date(2026,12,18)))[1]
             self.assertEqual([r["http_status"] for r in rows],[status])
