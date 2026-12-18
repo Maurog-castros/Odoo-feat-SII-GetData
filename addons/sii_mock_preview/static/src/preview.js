@@ -53,7 +53,7 @@ class MockPreview extends Component {
         try {
             const key = await this.orm.call("ir.config_parameter", "get_param", ["sii_mock_preview.token"]);
             if (!key) throw new Error();
-            const response = await fetch("https://getcontribuyentes.maurocastro.cl/api/v1/mock/contribuyentes", {
+            const response = await fetch("https://cimientodigital.cl/sii-api/api/v1/mock/contribuyentes", {
                 method: "POST", credentials: "omit", redirect: "error",
                 headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
                 body: JSON.stringify({ rut }), signal: AbortSignal.timeout(10000),

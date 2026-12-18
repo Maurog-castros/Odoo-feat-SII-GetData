@@ -2,7 +2,7 @@ import re
 
 import requests
 
-ENDPOINT = "https://getcontribuyentes.maurocastro.cl/api/v1/contribuyentes"
+ENDPOINT = "https://cimientodigital.cl/sii-api/api/v1/contribuyentes"
 
 REGIONS = dict(zip(
     "I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI".split(),
