@@ -10,3 +10,5 @@ ce_empresas_dwnld*.csv
 *.p12
 cert/
 private/
+AWS/
+*accessKeys*.csv
