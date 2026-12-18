@@ -19,6 +19,11 @@ import urllib.request
 from collections import OrderedDict
 from pathlib import Path
 
+try:
+    from . import dte_index
+except ImportError:
+    import dte_index
+
 CONFIG = Path(__file__).resolve().parent.parent / ".sii-private" / ".siis3.json"
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 MANIFEST_TTL = 600
@@ -139,4 +144,6 @@ def lookup(rut, config=None):
     item = shard(config, info["version"], int(rut.split("-")[0]) % info["shards"]).get(rut)
     if not item or item.get("rut") != rut:
         return None
-    return to_response(item, info)
+    response = to_response(item, info)
+    response["dte_email"] = dte_index.lookup(rut)
+    return response
