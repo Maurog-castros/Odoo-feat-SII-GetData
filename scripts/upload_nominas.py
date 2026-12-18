@@ -4,6 +4,9 @@ Uso: python scripts/upload_nominas.py <carpeta_salida> --bucket <bucket> [--prof
 
 Primero sube <version>/*.jsonl.gz y después manifest.json: la API sigue leyendo la versión
 anterior hasta que el manifiesto cambia. Requiere AWS CLI con un perfil con s3:PutObject.
+
+Reversión: aws s3 cp s3://<bucket>/nominas/<version_anterior>/manifest.json s3://<bucket>/nominas/manifest.json
+La API toma el cambio en hasta 10 minutos (MANIFEST_TTL) o al reiniciar Passenger.
 """
 
 import argparse
@@ -33,7 +36,11 @@ def main(argv=None):
     base = f"s3://{args.bucket}/{args.prefix}"
     aws(args.profile, "s3", "cp", str(Path(args.out, version)), base + version + "/",
         "--recursive", "--only-show-errors", "--content-type", "application/gzip")
-    aws(args.profile, "s3", "cp", str(Path(args.out, "manifest.json")), base + "manifest.json",
+    manifest_file = str(Path(args.out, "manifest.json"))
+    # Copia dentro de la versión: permite revertir copiándola sobre nominas/manifest.json.
+    aws(args.profile, "s3", "cp", manifest_file, base + version + "/manifest.json",
+        "--only-show-errors", "--content-type", "application/json")
+    aws(args.profile, "s3", "cp", manifest_file, base + "manifest.json",
         "--only-show-errors", "--content-type", "application/json", "--cache-control", "no-cache")
     print(f"Versión {version} activa: {len(files)} shards, {manifest['taxpayers']} contribuyentes")
 

@@ -3,7 +3,9 @@ import datetime
 import gzip
 import io
 import json
+import socket
 import tempfile
+import urllib.error
 import unittest
 import zipfile
 from pathlib import Path
@@ -46,7 +48,8 @@ class BuildTests(unittest.TestCase):
         write_zips(self.tmp.name)
         self.out = Path(self.tmp.name, "out")
         with contextlib.redirect_stdout(io.StringIO()):
-            build_nominas.main([self.tmp.name, str(self.out), "--version", "20261125"])
+            build_nominas.main([self.tmp.name, str(self.out), "--version", "20261125",
+                                "--published", "2026-11-25"])
 
     def read_shard(self, number):
         data = Path(self.out, "20261125", f"{number:03d}.jsonl.gz").read_bytes()
@@ -56,6 +59,7 @@ class BuildTests(unittest.TestCase):
         manifest = json.loads(Path(self.out, "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual((manifest["version"], manifest["shards"], manifest["taxpayers"]),
                          ("20261125", 1000, 2))
+        self.assertEqual(manifest["published"], "2026-11-25")
         self.assertEqual(len(list(Path(self.out, "20261125").iterdir())), 1000)
         closed = self.read_shard(76000001 % 1000)[0]
         self.assertEqual((closed["rut"], closed["ended_date"]), ("76000001-K", "2020-06-30"))
@@ -178,6 +182,65 @@ class RouteTests(unittest.TestCase):
         with patch.object(access, "identify", return_value=key | {"scopes": '["mock:read"]'}):
             status, _ = access.serve(Cursor(), {}, [], None, "sii:read", api.REAL_ROUTE)
         self.assertEqual(status[:3], "403")
+
+
+class ErrorTests(unittest.TestCase):
+    SECRET = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    CONFIG = {"bucket": "examplebucket", "region": "us-east-1", "prefix": "nominas/",
+              "access_key_id": "AKIAIOSFODNN7EXAMPLE", "secret_access_key": SECRET}
+
+    def setUp(self):
+        nominas._manifest.update(at=0.0, data=None)
+        nominas._shards.clear()
+
+    def http_error(self, code):
+        return urllib.error.HTTPError("https://examplebucket.s3.amazonaws.com/x", code,
+                                      "error", {}, io.BytesIO(b"<Error/>"))
+
+    @patch("urllib.request.urlopen")
+    def test_fetch_statuses(self, urlopen):
+        urlopen.side_effect = self.http_error(404)
+        self.assertIsNone(nominas.fetch(self.CONFIG, "nominas/manifest.json"))
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], 6)
+        for error in (self.http_error(403), socket.timeout("timed out"),
+                      urllib.error.URLError("unreachable")):
+            urlopen.side_effect = error
+            with self.subTest(error=type(error).__name__), self.assertRaises(OSError):
+                nominas.fetch(self.CONFIG, "nominas/manifest.json")
+
+    @patch("urllib.request.urlopen")
+    def test_missing_manifest_is_unavailable(self, urlopen):
+        urlopen.side_effect = self.http_error(404)
+        with self.assertRaises(LookupError):
+            nominas.lookup("97004000-5", self.CONFIG)
+
+    def test_incomplete_config_names_keys_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, ".siis3.json")
+            path.write_text(json.dumps({"bucket": "b", "secret_access_key": self.SECRET}), encoding="utf-8")
+            with self.assertRaises(ValueError) as caught:
+                nominas.load_config(path)
+        self.assertIn("access_key_id", str(caught.exception))
+        self.assertNotIn(self.SECRET, str(caught.exception))
+
+    @patch.object(nominas, "load_config")
+    @patch("urllib.request.urlopen")
+    def test_route_hides_secrets_on_failure(self, urlopen, load_config):
+        load_config.return_value = self.CONFIG
+        body = json.dumps({"rut": "97004000-5"}).encode()
+        for error in (self.http_error(403), socket.timeout("timed out"), self.http_error(404)):
+            self.setUp()
+            urlopen.side_effect = error
+            env = {"PATH_INFO": api.REAL_ROUTE, "REQUEST_METHOD": "POST",
+                   "CONTENT_LENGTH": str(len(body)), "wsgi.input": io.BytesIO(body)}
+            log = io.StringIO()
+            with self.subTest(error=type(error).__name__), contextlib.redirect_stderr(log):
+                status, data = api.query(env, None, True)
+                self.assertEqual(status[:3], "503")
+                self.assertEqual(data, {"error": "Fuente tributaria no disponible"})
+                text = log.getvalue() + json.dumps(data)
+                for secret in (self.SECRET, self.CONFIG["access_key_id"], "Signature=", "amazonaws"):
+                    self.assertNotIn(secret, text)
 
 
 if __name__ == "__main__":
