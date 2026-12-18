@@ -207,6 +207,10 @@ def main():
                 elif args.command == "sync":
                     target = download(http, args.folder)
                     counts = sync(target, args.folder, args.company)
+                    # Retry publication even if yesterday's upload failed after indexing.
+                    if env.get("SII_PUBLISH_DTE") == "1":
+                        from scripts.publish_dte import publish
+                        publish(args.folder, args.company, env)
                     print(date.today().isoformat(), target.name,
                           json.dumps(counts) if counts else "sin cambios: índice al día")
                 else:

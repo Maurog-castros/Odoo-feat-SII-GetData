@@ -1,6 +1,12 @@
 # Odoo – Integración SII Chile
 
-> Estado: consulta de fichas ficticias desde Contactos en Odoo 19 de desarrollo. La actualización del contacto y la consulta a fuentes reales siguen pendientes.
+> Odoo 19 DEV permite consultar nóminas reales del SII desde Contactos. La instalación importable está limitada a administradores. Falta desplegar el addon Python en Odoo.sh para extender el acceso a otros usuarios.
+
+## Actualizar desde SII
+
+En Contactos, escribir el RUT y pulsar **Actualizar desde SII**. Revisar las diferencias, elegir el giro si hay varias actividades, pulsar **Aplicar a la ficha** y guardar. Cancelar conserva la ficha. [Instalación y recuperación en DEV](scripts/odoo_dev/README.md).
+
+El correo de intercambio DTE puede ser compartido por muchos RUT. En la revisión del padrón del 17/12/2026, 47 de los 133 RUT encontrados de Contactos usaban la misma casilla del SII. Para evitar copiarla al correo principal, desmarcar la casilla correspondiente. Verificar el destinatario antes de enviar comunicaciones comerciales.
 
 ## Consulta de prueba
 
@@ -38,10 +44,10 @@ El acceso de hosting permanece deshabilitado sin el archivo privado `~/.sii-priv
 
 ## Despliegue de la API
 
-Cada push a `main` ejecuta `.github/workflows/deploy.yml`. También se puede ejecutar manualmente desde Actions en esa rama. El proceso prueba la aplicación con Python 3.11, publica por FTPS los archivos versionados de `api/` admitidos por `scripts/deploy.py` y actualiza `tmp/restart.txt` para reiniciar Passenger.
+Solo los cambios de `api/` enviados a `main` activan `.github/workflows/deploy.yml`. También se puede ejecutar manualmente desde Actions en esa rama. El proceso prueba la aplicación con Python 3.11, publica por FTPS los archivos versionados de `api/` admitidos por `scripts/deploy.py` y actualiza `tmp/restart.txt` para reiniciar Passenger.
 
 Desde el 2026-12-18 la API se publica en el hosting `petrinov`, app CloudLinux `sii_api_app`, URL [https://cimientodigital.cl/sii-api](https://cimientodigital.cl/sii-api/api/v1/health), y usa la base `petrinov_sii_odoo`.
-La cuenta FTPS debe tener como raíz `/home/petrinov/sii_api_app`. Los secretos de GitHub Actions son `SII_API_FTPS_HOST`, `SII_API_FTPS_USER` y `SII_API_FTPS_PASSWORD`. Sin ellos, el flujo se detiene antes de publicar.
+Se usa el host TLS `powercp4.zglobalhost.com`. Antes de escribir, se compara la revisión remota con Git y se detiene el proceso ante diferencias no integradas. Solo se transfieren archivos modificados y la revisión. La cuenta FTPS debe tener como raíz `/home/petrinov/sii_api_app`. Los secretos de GitHub Actions son `SII_API_FTPS_HOST`, `SII_API_FTPS_USER` y `SII_API_FTPS_PASSWORD`. Sin ellos, el flujo se detiene antes de publicar.
 Los secretos `FTPS_*` corresponden al hosting anterior (`getcontribuyentes.maurocastro.cl`). Eliminarlos cuando se retire esa API. El flujo verifica que la ruta de estado devuelva la revisión publicada. Esta prueba comprueba el proceso web y no consulta MariaDB.
 
 Las migraciones SQL, los secretos y el addon se gestionan aparte. El despliegue conserva los archivos remotos que desaparezcan de Git. Revisar las bajas manualmente. Para revertir una actualización, revertir el commit en Git y publicar la reversión en `main`.
@@ -206,8 +212,13 @@ Si ya está indexada esa fecha, termina sin cambios con código 0. Solo conserva
 En el equipo de desarrollo la tarea de Windows «SII Padron DTE diario» lo ejecuta a las 07:00, y también al encender el equipo si esa hora pasó. El registro queda en `C:\DEV\sii-private\sync.log`.
 La tarea debe permitir el inicio con batería porque Windows la deja en cola por defecto.
 
-El índice es local y se separa por empresa. No se incorpora a S3 ni se publica en la API compartida.
-Antes de conectarlo a Odoo, vincular la empresa con la credencial del servidor, acordar vigencia y limitar el acceso al campo de intercambio.
+Con `SII_PUBLISH_DTE=1` en el entorno local del sincronizador, el comando sync también
+publica el índice de la empresa configurada por FTPS en el directorio privado de la API.
+Requiere FTPUSER, FTPPASS y SII_RUTIR. La ruta debe coincidir con .sii-private/.siidte.json.
+El índice se reemplaza tras comprobar el tamaño. La consulta real devuelve el correo de
+intercambio en dte_email. Odoo lo propone en Facturación Electrónica. Si el correo
+principal está vacío, una casilla independiente permite copiar allí el correo DTE.
+La casilla viene marcada y se puede desmarcar antes de aplicar los cambios.
 
 ### Verificación del lote privado
 
@@ -273,24 +284,7 @@ Tablero oficial: [Kanban del proyecto](https://kanban.maurocastro.cl/boards/325a
 
 Las tareas, cambios de estado, bloqueos y referencias a commits/PR deberán sincronizarse mediante la API del tablero. Verificar previamente su contrato y autenticación. No almacenar claves del tablero en este repositorio.
 
-| ID lógico | Tarea | Estado inicial propuesto |
-| --- | --- | --- |
-| SII-01 | Inicializar repositorio y README | Documentado |
-| SII-02 | Investigar fuentes tributarias y cobertura de datos | Pendiente |
-| SII-03 | Validar versión Odoo, campos y dependencias | Pendiente |
-| SII-04 | Crear estructura del addon | Pendiente |
-| SII-05 | Implementar validación y normalización de RUT | Pendiente |
-| SII-06 | Implementar adaptador de consulta y mapeo | Pendiente |
-| SII-07 | Agregar botón, comparación y actualización segura | Pendiente |
-| SII-08 | Implementar configuración, permisos y observabilidad | Pendiente |
-| SII-09 | Ejecutar pruebas unitarias e integración | Pendiente |
-| SII-10 | Documentar instalación y preparar release | Pendiente |
-| SII-12 | Diseñar esquema MySQL y migraciones | Pendiente |
-| SII-13 | Implementar repositorio, caché y auditoría de consultas | Pendiente |
-| SII-14 | Probar cache hit/miss, concurrencia y refresco | Pendiente |
-| SII-11 | Validar API del tablero y sincronizar seguimiento | Bloqueado: contrato y credenciales pendientes de verificar |
-
-Estos IDs son referencias propuestas, no identificadores de tarjetas creadas en el tablero.
+El tablero mantiene los criterios y evidencias por tarjeta. El mapeo, la comparación y la confirmación se probaron en DEV. Quedan pendientes las pruebas con usuarios sin privilegios, el aislamiento por empresa y la instalación del addon Python en TEST. La caché y la auditoría dependen de la configuración de cada instalación.
 
 ## Desarrollo
 

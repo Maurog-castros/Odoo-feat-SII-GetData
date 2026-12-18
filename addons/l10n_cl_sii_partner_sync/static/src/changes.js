@@ -13,6 +13,7 @@ const labels = {
     country_id: "País",
     [activity]: "Descripción de la actividad",
     l10n_cl_dte_email: "Correo DTE",
+    email: "Correo electrónico (usar correo DTE)",
 };
 
 export function snapshot(record) {
@@ -24,9 +25,12 @@ export function snapshot(record) {
 export function changes(data, values) {
     const rows = [];
     for (const [key, label] of Object.entries(labels)) {
-        if (!(key in data) || !values[key]) continue;
+        if (!(key in data)) continue;
         const current = data[key];
-        const raw = values[key];
+        const raw = key === "email" ? values.l10n_cl_dte_email : values[key];
+        if (!raw || (key === "email" && current)) continue;
+        // Odoo uppercases the commune when city_id changes.
+        if (key === "city" && current && current.trim().toUpperCase() === raw.trim().toUpperCase()) continue;
         const value = Array.isArray(raw) ? { id: raw[0], display_name: raw[1] } : raw;
         if ((current?.id ?? current) === (value?.id ?? value)) continue;
         if (key === taxpayer) {
@@ -36,7 +40,7 @@ export function changes(data, values) {
         }
         rows.push({ key, label, value, before: current?.display_name || current || "—",
             after: value.display_name || value, selected: !current,
-            address: !["name", activity, "l10n_cl_dte_email"].includes(key) });
+            address: !["name", activity, "l10n_cl_dte_email", "email"].includes(key) });
     }
     const address = rows.filter(r => r.address);
     if (address.some(r => !r.selected)) {

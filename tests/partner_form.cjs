@@ -34,6 +34,16 @@ w.eval(`
 const templates = read("button.xml");
 const tick = () => new Promise(done => setTimeout(done, 50));
 async function run() {
+    const dte = { l10n_cl_dte_email: "dte@example.test" };
+    const rows = w.changes({ ...dte, email: false, street: "Actual" }, { ...dte, street: "Otra" });
+    const email = rows.find(row => row.key === "email");
+    assert.equal(email.value, dte.l10n_cl_dte_email);
+    assert.equal(email.selected, true);
+    assert.equal(email.address, false);
+    assert.equal(w.changes({ email: "ventas@example.test" }, dte).length, 0);
+    assert.equal(w.changes({ email: false }, {}).length, 0);
+    assert.equal(w.changes({ city: "SANTIAGO" }, { city: "Santiago" }).length, 0);
+    assert.equal(w.changes({ city: "SANTIAGO" }, { city: "Talca" })[0].selected, false);
     const data = { vat: "76997485-7", name: "Original", street: false, l10n_cl_sii_taxpayer_type: false,
         country_id: false, l10n_cl_activity_description: "Anterior", email: "sin cambio" };
     const record = { data, isDirty: async () => true, update: patch => { applied = patch; } };

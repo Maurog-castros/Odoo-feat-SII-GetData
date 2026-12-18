@@ -28,6 +28,32 @@ def package():
     return files
 
 
+def pending(ftp, root, files):
+    def read(name):
+        buf = io.BytesIO()
+        ftp.retrbinary("RETR " + name, buf.write)
+        return buf.getvalue().replace(b"\r\n", b"\n")
+
+    base = read("deploy-revision.txt").decode("ascii").strip()
+    if not re.fullmatch("[a-f0-9]{40}", base):
+        raise RuntimeError("Revisión remota desconocida")
+    subprocess.run(["git", "merge-base", "--is-ancestor", base, "HEAD"], check=True)
+    changed = {}
+    for name, content in files.items():
+        previous = subprocess.run(["git", "show", f"{base}:api/{name}"],
+                                  capture_output=True)
+        if name in root:
+            current = read(name)
+            if current == content.replace(b"\r\n", b"\n"):
+                continue
+            if previous.returncode or current != previous.stdout.replace(b"\r\n", b"\n"):
+                raise RuntimeError(f"Cambio remoto sin integrar en {name}")
+        elif previous.returncode == 0 or "/" in name:
+            raise RuntimeError(f"Revisar ruta remota de {name}")
+        changed[name] = content
+    return changed
+
+
 def deploy():
     files = package()
     sha = os.environ["GITHUB_SHA"]
@@ -41,6 +67,9 @@ def deploy():
         root = set(ftp.nlst())
         if not {"tmp", "passenger_wsgi.py"} <= root or "public_html" in root:
             raise RuntimeError("La raíz FTPS no corresponde a la aplicación")
+        revision = files.pop("deploy-revision.txt")
+        files = pending(ftp, root, files)
+        files["deploy-revision.txt"] = revision
         for name, content in files.items():
             for directory in reversed(Path(name).parents):
                 if directory == Path("."):
