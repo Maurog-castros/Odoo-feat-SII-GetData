@@ -1,6 +1,14 @@
 # Odoo – Integración SII Chile
 
-> Estado: planificación inicial. Módulo aún no implementado.
+> Estado: API WSGI de estado publicada y esquema inicial de MariaDB creado. Addon de Odoo pendiente.
+
+## Despliegue de la API
+
+Cada push a `main` ejecuta `.github/workflows/deploy.yml`. También se puede ejecutar manualmente desde Actions en esa rama. El proceso prueba la aplicación con Python 3.11, publica por FTPS los archivos versionados de `api/` admitidos por `scripts/deploy.py` y actualiza `tmp/restart.txt` para reiniciar Passenger.
+
+La cuenta FTPS tiene como raíz la carpeta de la aplicación CloudLinux `getcontribuyentes`. Los secretos de GitHub Actions son `FTPS_HOST`, `FTPS_USER` y `FTPS_PASSWORD`. El flujo verifica que [la ruta de estado](https://getcontribuyentes.maurocastro.cl/api/v1/health) devuelva la revisión publicada. Esta prueba comprueba el proceso web y no consulta MariaDB.
+
+Las migraciones SQL, los secretos y el addon se gestionan aparte. El despliegue conserva los archivos remotos que desaparezcan de Git. Revisar las bajas manualmente. Para revertir una actualización, revertir el commit en Git y publicar la reversión en `main`.
 
 ## Objetivo
 

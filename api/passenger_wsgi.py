@@ -1,6 +1,10 @@
 """Punto de entrada WSGI para la API de contribuyentes."""
 
 import json
+from pathlib import Path
+
+_revision_file = Path(__file__).with_name("deploy-revision.txt")
+REVISION = _revision_file.read_text(encoding="ascii").strip() if _revision_file.exists() else "local"
 
 
 def application(environ, start_response):
@@ -16,7 +20,8 @@ def application(environ, start_response):
     elif path == "/":
         status, data = "200 OK", {"service": "getContribuyentes", "health": "/api/v1/health"}
     else:
-        status, data = "200 OK", {"status": "ok", "service": "getContribuyentes"}
+        status, data = "200 OK", {"status": "ok", "service": "getContribuyentes",
+                                  "revision": REVISION}
     body = json.dumps(data, ensure_ascii=False).encode("utf-8")
     headers.append(("Content-Length", str(len(body))))
     start_response(status, headers)

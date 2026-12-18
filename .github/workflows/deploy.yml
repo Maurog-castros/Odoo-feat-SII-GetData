@@ -1,0 +1,44 @@
+name: Publicar API de contribuyentes
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: getcontribuyentes-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validar la aplicación WSGI
+        run: |
+          python -m compileall -q api
+          python -m unittest discover -s tests
+      - name: Publicar por FTPS y reiniciar Passenger
+        env:
+          FTPS_HOST: ${{ secrets.FTPS_HOST }}
+          FTPS_USER: ${{ secrets.FTPS_USER }}
+          FTPS_PASSWORD: ${{ secrets.FTPS_PASSWORD }}
+        run: python scripts/deploy.py
+      - name: Verificar la revisión en producción
+        run: |
+          for i in {1..24}; do
+            if curl -fsS --max-time 8 "https://getcontribuyentes.maurocastro.cl/api/v1/health?rev=$GITHUB_SHA" |
+              jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .service == "getContribuyentes" and .revision == $sha'; then
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
