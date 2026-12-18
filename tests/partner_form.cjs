@@ -34,12 +34,13 @@ w.eval(`
 const templates = read("button.xml");
 const tick = () => new Promise(done => setTimeout(done, 50));
 async function run() {
-    const data = { vat: "76997485-7", name: "Original", street: false,
+    const data = { vat: "76997485-7", name: "Original", street: false, l10n_cl_sii_taxpayer_type: false,
         country_id: false, l10n_cl_activity_description: "Anterior", email: "sin cambio" };
     const record = { data, isDirty: async () => true, update: patch => { applied = patch; } };
     const lookup = await mount(w.Lookup, w.document.body, { props: { record }, templates });
     const result = { source: "SII", choices: ["A", "B"],
-        values: { name: "Nuevo", street: "Calle 1", country_id: [46, "Chile"] } };
+        values: { name: "Nuevo", street: "Calle 1", country_id: [46, "Chile"],
+            l10n_cl_sii_taxpayer_type: "1" } };
     const pending = lookup.lookup();
     await tick();
     assert.equal(sent[0], data.vat);
@@ -61,6 +62,7 @@ async function run() {
     assert.equal(applied, undefined);
     const name = w.document.querySelector("input");
     assert.equal(name.checked, false);
+    assert.equal(w.document.querySelector('input[aria-label^="Tipo de contribuyente"]').checked, false);
     name.click();
     const select = w.document.querySelector("select");
     select.value = "B";

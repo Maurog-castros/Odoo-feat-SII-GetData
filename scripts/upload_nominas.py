@@ -15,6 +15,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+if __package__:
+    from .verify_nominas import validate_local
+else:
+    from verify_nominas import validate_local
+
 
 def aws(profile, *args):
     command = ["aws", *args] + (["--profile", profile] if profile else [])
@@ -30,6 +35,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     manifest = json.loads(Path(args.out, "manifest.json").read_text(encoding="utf-8"))
     version = manifest["version"]
+    validate_local(args.out, manifest)
     files = sorted(Path(args.out, version).glob("*.jsonl.gz"))
     if len(files) != manifest["shards"]:
         raise SystemExit(f"Se esperaban {manifest['shards']} shards y hay {len(files)}")

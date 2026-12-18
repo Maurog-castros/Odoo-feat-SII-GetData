@@ -183,6 +183,13 @@ Requiere:
   Si S3 falla, la API responde 503 y el registro del servidor muestra solo el tipo de error, sin URL firmada ni clave.
 - La migración `003_api_log_request.sql` y `EXECUTE` sobre `api_log_request` para el usuario web.
 
+### Verificación del lote privado
+
+Ejecutar `python scripts/verify_nominas.py --profile PERFIL --bucket BUCKET` con boto3 y permisos de lectura y listado.
+La revisión descarga cada partición en memoria y comprueba gzip, RUT, DV, duplicados, ubicación, estructura básica, totales y copia del manifiesto.
+El código de salida es 1 si el lote falla o si falta la copia de la versión. No modifica S3.
+El cargador comprueba los archivos locales antes de iniciar la transferencia. Usar una versión nueva para cada reconstrucción.
+
 ### Auditoría de consultas por RUT
 
 En TEST, aplicar una vez `database/migrations/004_query_audit.sql` después de 003.

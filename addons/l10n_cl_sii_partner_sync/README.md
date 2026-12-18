@@ -9,4 +9,6 @@ El servicio debe exponer POST /api/v1/contribuyentes. Se exige una respuesta rea
 
 Si no hay catálogo de comunas, se usa la comuna en texto y el código regional de la nómina. La consulta espera los cambios pendientes del formulario sin guardarlo.
 
+El tipo «IVA afecto 1ª categoría» se propone desmarcado cuando todas las actividades de la nómina PJ indican categoría 1 e IVA afecto y la ficha carece de fecha de término. Es una sugerencia que requiere confirmación. Con datos incompletos, mixtos o sin actividades se conserva el valor actual.
+
 Desde la raíz, ejecutar `python -m unittest discover -s tests` y `node tests/partner_form.cjs` con jsdom 26 y @odoo/owl 2 disponibles. La prueba OWL simula ORM, diálogo y registro. Para las pruebas de servidor usar `--test-tags /l10n_cl_sii_partner_sync` en una base Odoo de pruebas.

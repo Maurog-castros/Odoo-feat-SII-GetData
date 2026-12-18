@@ -43,6 +43,15 @@ class PartnerSync(unittest.TestCase):
         for path in ROOT.rglob("*.xml"):
             ElementTree.parse(path)
 
+    def test_type_only_for_consistent_activities(self):
+        field = "l10n_cl_sii_taxpayer_type"
+        activity = dict(description="A", vat_affected=True, tax_category="1")
+        data = dict(source="SII_NOMINAS_PJ", activities=[activity, activity])
+        self.assertEqual(lookup.proposals(data)[0][field], "1")
+        for other in [dict(activity, vat_affected=False), dict(activity, tax_category="2"), {}]:
+            self.assertNotIn(field, lookup.proposals(dict(data, activities=[activity, other]))[0])
+        self.assertNotIn(field, lookup.proposals(dict(data, ended_date="2025-01-01"))[0])
+
     def test_region_without_city_catalog(self):
         home = dict(type="DOMICILIO", region="XIII REGION METROPOLITANA")
         self.assertEqual(lookup.region_code({"addresses": [home]}), "CL-RM")

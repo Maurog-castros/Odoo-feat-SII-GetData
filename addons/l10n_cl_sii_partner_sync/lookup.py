@@ -54,6 +54,10 @@ def fetch(rut, key):
 def proposals(data):
     values = {"name": data.get("business_name"), "l10n_cl_dte_email": data.get("dte_email")}
     activities = data.get("activities") or []
+    if (activities and not data.get("ended_date") and data.get("source") == "SII_NOMINAS_PJ"
+            and all(a.get("vat_affected") is True and a.get("tax_category") == "1"
+                    for a in activities)):
+        values["l10n_cl_sii_taxpayer_type"] = "1"
     choices = list(dict.fromkeys(a["description"].strip() for a in activities if a.get("description")))
     if len(activities) <= 1 and not data.get("activity_choice_required"):
         values["l10n_cl_activity_description"] = data.get("business_activity")
