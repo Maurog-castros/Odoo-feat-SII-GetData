@@ -2,7 +2,7 @@ import requests
 from odoo import api, models
 from odoo.exceptions import AccessError, UserError
 
-from .lookup import fetch, normalize, proposals
+from .lookup import fetch, normalize, proposals, region_code
 
 
 class Partner(models.Model):
@@ -30,6 +30,7 @@ class Partner(models.Model):
         try:
             data = fetch(rut, key)
             values, choices = proposals(data)
+            code = region_code(data)
         except requests.RequestException:
             raise UserError("No se pudo conectar con la API de contribuyentes.") from None
         except ValueError as exc:
@@ -38,10 +39,17 @@ class Partner(models.Model):
             raise UserError("La ficha recibida tiene un formato inválido.") from None
 
         chile = self.env.ref("base.cl")
+        if code:
+            state = self.env["res.country.state"].search([
+                ("country_id", "=", chile.id), ("code", "=", code)
+            ], limit=1)
+            if state:
+                values["state_id"] = [state.id, state.name]
         if "city" in values:
-            cities = self.env["res.city"].search([
-                ("country_id", "=", chile.id), ("name", "=ilike", values["city"])
-            ], limit=2)
+            domain = [("country_id", "=", chile.id), ("name", "=ilike", values["city"])]
+            if code:
+                domain.append(("state_id.code", "=", code))
+            cities = self.env["res.city"].search(domain, limit=2)
             if len(cities) == 1 and cities.name.casefold() == values["city"].casefold():
                 values["city_id"] = [cities.id, cities.name]
                 if cities.state_id:

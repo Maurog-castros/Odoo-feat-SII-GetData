@@ -24,7 +24,8 @@ jobs:
           python-version: '3.11'
       - name: Validar la aplicación WSGI
         run: |
-          python -m compileall -q api
+          python -m pip install "requests>=2.32,<3"
+          python -m compileall -q api addons/l10n_cl_sii_partner_sync
           python -m unittest discover -s tests
       - name: Publicar por FTPS y reiniciar Passenger
         env:

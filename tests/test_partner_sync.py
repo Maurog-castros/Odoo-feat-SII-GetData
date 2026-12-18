@@ -42,3 +42,9 @@ class PartnerSync(unittest.TestCase):
     def test_xml(self):
         for path in ROOT.rglob("*.xml"):
             ElementTree.parse(path)
+
+    def test_region_without_city_catalog(self):
+        home = dict(type="DOMICILIO", region="XIII REGION METROPOLITANA")
+        self.assertEqual(lookup.region_code({"addresses": [home]}), "CL-RM")
+        self.assertIsNone(lookup.region_code({"addresses": [home, home]}))
+        self.assertIsNone(lookup.region_code({"addresses": [dict(home, region="")]}))

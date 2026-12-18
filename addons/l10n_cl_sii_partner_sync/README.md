@@ -7,4 +7,6 @@
 
 El servicio debe exponer POST /api/v1/contribuyentes. Se exige una respuesta real con el mismo RUT. El botón no guarda automáticamente. Las direcciones se seleccionan juntas. La región se obtiene de una comuna única de Chile. Se omiten domicilios ambiguos y valores vacíos. El correo DTE requiere l10n_cl_edi, un campo presente en la vista y una fuente con datos. El subtipo legal no determina la clasificación tributaria de Odoo.
 
-Desde la raíz, ejecutar `python -m unittest discover -s tests` y `node tests/partner_form.cjs` con jsdom 26 y @odoo/owl 2 disponibles. La prueba OWL simula ORM, diálogo y registro. Falta validar los permisos, onchanges, vista heredada y persistencia en una instalación Odoo.
+Si no hay catálogo de comunas, se usa la comuna en texto y el código regional de la nómina. La consulta espera los cambios pendientes del formulario sin guardarlo.
+
+Desde la raíz, ejecutar `python -m unittest discover -s tests` y `node tests/partner_form.cjs` con jsdom 26 y @odoo/owl 2 disponibles. La prueba OWL simula ORM, diálogo y registro. Para las pruebas de servidor usar `--test-tags /l10n_cl_sii_partner_sync` en una base Odoo de pruebas.

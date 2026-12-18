@@ -49,38 +49,45 @@ export class Lookup extends Component {
     async lookup() {
         if (this.state.busy) return;
         const record = this.props.record;
+        this.state.busy = true;
+        try {
+            // Flush pending input and onchange events without saving the contact.
+            await record.isDirty();
+            if (this.props.record === record) await this.preview(record);
+        } finally {
+            this.state.busy = false;
+        }
+    }
+
+    async preview(record) {
         const vat = record.data.vat;
         const warn = message => this.notice.add(message, { type: "warning" });
         if (!vat || !vat.trim()) return warn("Completa el RUT en la ficha de contacto.");
         const initial = snapshot(record);
         const stale = () => this.props.record !== record || snapshot(record) !== initial;
         const retry = "La ficha cambió. Vuelve a consultar el RUT actual.";
-        this.state.busy = true;
-        try {
-            const result = await this.orm.call("res.partner", "sii_contact_preview",
-                [vat, record.resId || false]);
-            if (stale()) return warn(retry);
-            const { values, source } = result;
-            if (record.data.country_id && record.data.country_id.id !== values.country_id[0]) {
-                return warn("Verifica el país del contacto. La consulta corresponde a Chile.");
-            }
-            const rows = changes(record.data, values);
-            const choices = activity in record.data ? result.choices : [];
-            if (!rows.length && !choices.length) {
-                return this.notice.add("Sin cambios disponibles para esta ficha.", { type: "info" });
-            }
-            this.dialog.add(Review, {
-                rows, choices, source, current: record.data[activity] || "—",
-                apply: async patch => {
-                    if (stale()) return warn(retry);
-                    await record.update(patch);
-                    this.notice.add("Datos aplicados a la ficha. Guarda para conservarlos.",
-                        { type: "success" });
-                },
-            });
-        } finally {
-            this.state.busy = false;
+        const result = await this.orm.call("res.partner", "sii_contact_preview",
+            [vat, record.resId || false]);
+        await record.isDirty();
+        if (stale()) return warn(retry);
+        const { values, source } = result;
+        if (record.data.country_id && record.data.country_id.id !== values.country_id[0]) {
+            return warn("Verifica el país del contacto. La consulta corresponde a Chile.");
         }
+        const rows = changes(record.data, values);
+        const choices = activity in record.data ? result.choices : [];
+        if (!rows.length && !choices.length) {
+            return this.notice.add("Sin cambios disponibles para esta ficha.", { type: "info" });
+        }
+        this.dialog.add(Review, {
+            rows, choices, source, current: record.data[activity] || "—",
+            apply: async patch => {
+                if (stale()) return warn(retry);
+                await record.update(patch);
+                this.notice.add("Datos aplicados a la ficha. Guarda para conservarlos.",
+                    { type: "success" });
+            },
+        });
     }
 }
 

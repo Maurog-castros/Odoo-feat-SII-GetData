@@ -3,6 +3,19 @@ import re
 import requests
 
 
+REGIONS = dict(zip(
+    "I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI".split(),
+    "CL-TA CL-AN CL-AT CL-CO CL-VS CL-LI CL-ML CL-BI CL-AR CL-LL CL-AI CL-MA CL-RM CL-LR CL-AP CL-NB".split(),
+))
+
+
+def region_code(data):
+    homes = [a for a in data.get("addresses") or [] if a.get("type") == "DOMICILIO"]
+    if len(homes) == 1:
+        region = (homes[0].get("region") or "").strip().upper()
+        return REGIONS.get(region.partition(" ")[0])
+
+
 def normalize(value):
     if not isinstance(value, str):
         return None
