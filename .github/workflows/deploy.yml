@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: getcontribuyentes-production
+  group: sii-api-cimientodigital
   cancel-in-progress: false
 
 jobs:
@@ -27,16 +27,19 @@ jobs:
           python -m pip install "requests>=2.32,<3"
           python -m compileall -q api addons/l10n_cl_sii_partner_sync
           python -m unittest discover -s tests
-      - name: Publicar por FTPS y reiniciar Passenger
+      - name: Publicar por FTPS en petrinov y reiniciar Passenger
         env:
-          FTPS_HOST: ${{ secrets.FTPS_HOST }}
-          FTPS_USER: ${{ secrets.FTPS_USER }}
-          FTPS_PASSWORD: ${{ secrets.FTPS_PASSWORD }}
-        run: python scripts/deploy.py
+          FTPS_HOST: ${{ secrets.SII_API_FTPS_HOST }}
+          FTPS_USER: ${{ secrets.SII_API_FTPS_USER }}
+          FTPS_PASSWORD: ${{ secrets.SII_API_FTPS_PASSWORD }}
+        run: |
+          # Sin los secretos del hosting nuevo no se publica (evita usar los FTPS_* del anterior).
+          test -n "$FTPS_HOST" && test -n "$FTPS_USER" && test -n "$FTPS_PASSWORD"
+          python scripts/deploy.py
       - name: Verificar la revisión en producción
         run: |
           for i in {1..24}; do
-            if curl -fsS --max-time 8 "https://getcontribuyentes.maurocastro.cl/api/v1/health?rev=$GITHUB_SHA" |
+            if curl -fsS --max-time 8 "https://cimientodigital.cl/sii-api/api/v1/health?rev=$GITHUB_SHA" |
               jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .service == "getContribuyentes" and .revision == $sha'; then
               exit 0
             fi

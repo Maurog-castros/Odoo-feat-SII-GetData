@@ -40,7 +40,9 @@ El acceso de hosting permanece deshabilitado sin el archivo privado `~/.sii-priv
 
 Cada push a `main` ejecuta `.github/workflows/deploy.yml`. También se puede ejecutar manualmente desde Actions en esa rama. El proceso prueba la aplicación con Python 3.11, publica por FTPS los archivos versionados de `api/` admitidos por `scripts/deploy.py` y actualiza `tmp/restart.txt` para reiniciar Passenger.
 
-La cuenta FTPS tiene como raíz la carpeta de la aplicación CloudLinux `getcontribuyentes`. Los secretos de GitHub Actions son `FTPS_HOST`, `FTPS_USER` y `FTPS_PASSWORD`. El flujo verifica que [la ruta de estado](https://getcontribuyentes.maurocastro.cl/api/v1/health) devuelva la revisión publicada. Esta prueba comprueba el proceso web y no consulta MariaDB.
+Desde el 2026-12-18 la API se publica en el hosting `petrinov`, app CloudLinux `sii_api_app`, URL [https://cimientodigital.cl/sii-api](https://cimientodigital.cl/sii-api/api/v1/health), y usa la base `petrinov_sii_odoo`.
+La cuenta FTPS debe tener como raíz `/home/petrinov/sii_api_app`. Los secretos de GitHub Actions son `SII_API_FTPS_HOST`, `SII_API_FTPS_USER` y `SII_API_FTPS_PASSWORD`. Sin ellos, el flujo se detiene antes de publicar.
+Los secretos `FTPS_*` corresponden al hosting anterior (`getcontribuyentes.maurocastro.cl`). Eliminarlos cuando se retire esa API. El flujo verifica que la ruta de estado devuelva la revisión publicada. Esta prueba comprueba el proceso web y no consulta MariaDB.
 
 Las migraciones SQL, los secretos y el addon se gestionan aparte. El despliegue conserva los archivos remotos que desaparezcan de Git. Revisar las bajas manualmente. Para revertir una actualización, revertir el commit en Git y publicar la reversión en `main`.
 
