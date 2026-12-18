@@ -28,7 +28,7 @@ from requests.adapters import HTTPAdapter
 ROOT = Path(__file__).resolve().parents[1]
 if not __package__:
     sys.path.insert(0, str(ROOT))
-from api.passenger_wsgi import normalize
+from dte_service.rut import normalize
 
 AUTH_URL = "https://herculesr.sii.cl/cgi_AUT2000/CAutInicio.cgi"
 PALENA = "https://palena.sii.cl/cvc_cgi/dte/"
