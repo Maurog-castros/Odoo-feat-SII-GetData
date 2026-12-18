@@ -4,6 +4,7 @@ Fuente: https://www.sii.cl/sobre_el_sii/nominapersonasjuridicas.html
 Entradas (en la misma carpeta): PUB_NOMBRES_PJ.zip, PUB_NOM_DIRECCIONES.zip y PUB_NOM_ACTECOS.zip.
 
 Uso: python scripts/build_nominas.py <carpeta_zips> <carpeta_salida> [--version AAAAMMDD]
+    [--published AAAA-MM-DD]  (fecha Last-Modified de los ZIP en sii.cl)
 
 Salida: <salida>/<version>/NNN.jsonl.gz (un contribuyente por línea) y <salida>/manifest.json.
 Shard = int(cuerpo del RUT) % SHARDS. Se ejecuta fuera del servidor; solo se suben los archivos.
@@ -102,7 +103,7 @@ def build(folder):
     return taxpayers
 
 
-def write(taxpayers, out, version, source_dates):
+def write(taxpayers, out, version, source_dates, published=None):
     target = Path(out, version)
     target.mkdir(parents=True, exist_ok=False)
     shards = [[] for _ in range(SHARDS)]
@@ -116,6 +117,7 @@ def write(taxpayers, out, version, source_dates):
     manifest = {
         "source": "SII_NOMINAS_PJ",
         "version": version,
+        "published": published,
         "shards": SHARDS,
         "taxpayers": len(taxpayers),
         "bytes": sum(sizes),
@@ -131,12 +133,14 @@ def main(argv=None):
     parser.add_argument("zips")
     parser.add_argument("out")
     parser.add_argument("--version", default=datetime.date.today().strftime("%Y%m%d"))
+    parser.add_argument("--published", type=datetime.date.fromisoformat)
     args = parser.parse_args(argv)
     source_dates = {}
     for zip_name, _ in SOURCES.values():
         stamp = os.path.getmtime(Path(args.zips, zip_name))
         source_dates[zip_name] = datetime.datetime.fromtimestamp(stamp, datetime.timezone.utc).date().isoformat()
-    manifest = write(build(args.zips), args.out, args.version, source_dates)
+    published = args.published.isoformat() if args.published else None
+    manifest = write(build(args.zips), args.out, args.version, source_dates, published)
     print(json.dumps(manifest, indent=1))
 
 

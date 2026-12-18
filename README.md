@@ -159,14 +159,21 @@ Flujo de actualización, fuera del servidor:
 
 ```powershell
 python scripts/build_nominas.py <carpeta_zips> <salida> --version AAAAMMDD
-python scripts/upload_nominas.py <salida> --bucket sii-contribuyentes-data-368175866353 --profile devops-challenge
+python scripts/upload_nominas.py <salida> --bucket <bucket> --profile <perfil_aws>
 ```
 
-`build_nominas.py` genera 1.000 archivos `jsonl.gz` repartidos por `RUT % 1000`. `upload_nominas.py` los sube a S3 privado y publica `manifest.json` al final, que activa la versión.
+`build_nominas.py` genera 1.000 archivos `jsonl.gz` repartidos por `RUT % 1000`. `upload_nominas.py` los sube a S3 privado, guarda una copia del manifiesto en la carpeta de la versión y publica `manifest.json` al final, que activa la versión. Para revertir, se copia el manifiesto de la versión anterior sobre `nominas/manifest.json`; la API lo toma en hasta 10 minutos.
 
 `POST /api/v1/contribuyentes` con `{"rut": "..."}` lee el manifiesto y un solo archivo desde S3 (`api/nominas.py`, firma SigV4 sin dependencias). Exige el permiso `sii:read`, independiente de `mock:read`. Requiere:
 
-- `.sii-private/.siis3.json` en el servidor con `bucket`, `region`, `prefix` y la clave del usuario IAM `sii-api-reader`, que solo puede leer `nominas/`.
+- `.sii-private/.siis3.json` en el servidor, fuera de la carpeta pública y con permisos 0600. La clave es de un usuario IAM que solo puede leer `nominas/`:
+
+  ```json
+  {"bucket": "<bucket>", "region": "<region>", "prefix": "nominas/",
+   "access_key_id": "<clave_del_lector>", "secret_access_key": "<secreto_del_lector>"}
+  ```
+
+  Si S3 falla, la API responde 503 y el registro del servidor muestra solo el tipo de error, sin URL firmada ni clave.
 - La migración `003_api_log_request.sql` y `EXECUTE` sobre `api_log_request` para el usuario web.
 
 ## Seguridad y operación
