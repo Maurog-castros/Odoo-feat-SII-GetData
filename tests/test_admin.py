@@ -18,9 +18,9 @@ class AdminTests(unittest.TestCase):
         (self.directory / "admin.sha256").write_text(digest(self.key))
         self.cookie = ""
 
-    def request(self, path="/admin", origin="https://getcontribuyentes.maurocastro.cl", **fields):
+    def request(self, path="/admin", origin="https://cimientodigital.cl", **fields):
         body = urlencode(fields).encode()
-        env = {"HTTP_HOST": "getcontribuyentes.maurocastro.cl", "HTTP_COOKIE": self.cookie,
+        env = {"HTTP_HOST": "cimientodigital.cl", "HTTP_COOKIE": self.cookie,
                "HTTP_ORIGIN": origin, "PATH_INFO": path, "wsgi.url_scheme": "https",
                "REQUEST_METHOD": "POST" if fields else "GET", "CONTENT_LENGTH": str(len(body)),
                "wsgi.input": io.BytesIO(body)}

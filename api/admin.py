@@ -13,6 +13,12 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 
+if __package__:
+    from . import site_audit
+else:
+    import site_audit
+
+
 ROOT = Path(__file__).resolve().parent
 PRIVATE = ROOT.parent / ".sii-private"
 TTL = 1800
@@ -24,7 +30,7 @@ def digest(text):
 
 def usage(cursor):
     cursor.execute("""
-        SELECT c.name, c.environment, c.enabled, c.daily_limit, c.monthly_limit,
+        SELECT c.id, c.name, c.environment, c.enabled, c.daily_limit, c.monthly_limit,
                COALESCE(u.today,0) today, COALESCE(u.monthly,0) monthly,
                COALESCE(k.active,0) active, k.next_expiry
         FROM api_clients c
@@ -44,13 +50,24 @@ def usage(cursor):
     return cursor.fetchall()
 
 
-def hosted_usage():
+def hosted_usage(selection=None):
     import pymysql
     cfg = json.loads((PRIVATE / ".siimock.json").read_text(encoding="utf8"))
     with pymysql.connect(host="127.0.0.1", user=cfg["user"], password=cfg["password"],
                          database=cfg["database"], connect_timeout=4, read_timeout=6,
                          cursorclass=pymysql.cursors.DictCursor) as db, db.cursor() as cur:
-        return usage(cur)
+        clients = usage(cur)
+        if selection is None:
+            return clients
+        sources = True
+        try:
+            summary, events = site_audit.report(cur, selection)
+        except pymysql.MySQLError as exc:
+            if exc.args[0] not in (1054, 1142, 1146, 1143):
+                raise
+            sources = False
+            summary, events = site_audit.report(cur, selection, False)
+        return clients, site_audit.render(clients, selection, summary, events, cfg.get("sites", {}), sources)
 
 
 def meter(value, limit):
@@ -58,7 +75,7 @@ def meter(value, limit):
             + f'<progress value="{int(value)}" max="{max(1, int(limit))}"></progress>')
 
 
-def dashboard(rows, csrf):
+def dashboard(rows, csrf, audit=""):
     def row(c):
         state = '<b>Activa</b>' if c['enabled'] else '<b class="off">Suspendida</b>'
         expiry = c["next_expiry"]
@@ -76,8 +93,8 @@ def dashboard(rows, csrf):
                     for label, key in stats)
     return f"""<form method="post" action="/admin/logout" class="exit">
         <input type="hidden" name="csrf" value="{csrf}"><button>Cerrar sesión</button></form>
-        <main><h1>Consumo de la API</h1>
-        <p>Consultas de prueba por aplicación · Periodos en UTC</p>
+        {audit}<main><h1>Consumo de la API</h1>
+        <p>Cuotas por aplicación · Periodos completos en UTC, independientes de los filtros</p>
         <section>{cards}</section>
         <article><h2>Aplicaciones</h2>
         <table><thead><tr><th>Aplicación</th><th>Estado</th><th>Hoy</th><th>Mes</th>
@@ -97,7 +114,8 @@ def login(message=""):
 
 
 def panel(env, start, *, directory=PRIVATE, reader=hosted_usage, local=False):
-    origin = "http://127.0.0.1:8787" if local else "https://getcontribuyentes.maurocastro.cl"
+    origin = "http://127.0.0.1:8787" if local else "https://cimientodigital.cl"
+    prefix = "" if local else "/sii-api"
     cookie = "sii_local" if local else "__Host-sii_admin"
     flags = "; HttpOnly; SameSite=Strict; Path=/" + ("" if local else "; Secure")
     headers = [("Content-Type", "text/html; charset=utf-8"), ("Cache-Control", "no-store"),
@@ -111,19 +129,19 @@ def panel(env, start, *, directory=PRIVATE, reader=hosted_usage, local=False):
         body = b""
         if content:
             template = (ROOT / "admin.html").read_text(encoding="utf8")
-            body = template.replace("<!--panel-->", content).encode()
+            body = template.replace("<!--panel-->", content.replace('action="/admin/', f'action="{prefix}/admin/')).encode()
         start(status, headers + [("Content-Length", str(len(body)))])
         return [] if method == "HEAD" else [body]
 
     def redirect(value):
         headers.append(("Set-Cookie", f"{cookie}={value}; Max-Age={TTL if value else 0}" + flags))
-        headers.append(("Location", "/admin"))
+        headers.append(("Location", prefix + "/admin"))
         return respond("303 See Other")
 
     if env.get("HTTP_HOST") != urlsplit(origin).netloc:
         return respond("403 Forbidden")
     if not local and env.get("wsgi.url_scheme") != "https" and env.get("HTTPS") != "on":
-        headers.append(("Location", origin + "/admin"))
+        headers.append(("Location", origin + prefix + "/admin"))
         return respond("303 See Other")
     if not (directory / "admin.sha256").is_file():
         return respond("404 Not Found")
@@ -163,4 +181,11 @@ def panel(env, start, *, directory=PRIVATE, reader=hosted_usage, local=False):
             return redirect("")
     if not session:
         return respond("200 OK", login())
+    if reader is hosted_usage:
+        try:
+            selection = site_audit.filters(env.get("QUERY_STRING", ""))
+        except ValueError:
+            return respond("400 Bad Request", '<main>Revisa los filtros y selecciona hasta 93 días. <a href="?">Volver</a></main>')
+        clients, audit = reader(selection)
+        return respond("200 OK", dashboard(clients, session[0], audit))
     return respond("200 OK", dashboard(reader(), session[0]))
