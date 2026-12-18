@@ -69,3 +69,25 @@ no modifica contactos ni devuelve directamente el objeto recibido del proveedor.
 La integración HTTP queda pendiente del escritor SII-13b, la versión autorizada
 y la política de expiración. En el manejo de errores, exponer solo mensajes
 controlados, nunca las excepciones internas ni la ficha histórica.
+
+## Escritura transaccional SII-13b
+
+Pasar functools.partial(save_taxpayer, connect) como persist a resolve.
+Usar una conexión dedicada de escritura y una fuente SII_NOMINAS_PJ habilitada.
+La cuenta web de lectura no necesita permisos adicionales para las pruebas.
+La activación requiere una política de TTL configurada y una versión verificada.
+
+El escritor bloquea la ficha por RUT y rechaza colisiones con MOCK u otro
+proveedor. Una respuesta parcial conserva los escalares vacíos o ausentes y las
+colecciones vacías. Una colección no vacía se considera la lista completa del
+corte. El catálogo existente conserva sus descripciones. Con varias actividades
+se limpia el giro anterior y el lector devuelve activity_choice_required.
+Al refrescar, la nueva fecha UTC de sincronización inicia el TTL de la fuente
+sin arrastrar la expiración de la copia anterior.
+
+La prueba exercise_mariadb en tests/test_cache_writer.py recibe una conexión
+PyMySQL DictCursor exclusiva de ensayo, con el esquema 001 disponible. Crea
+copias temporales vacías de las cinco tablas con nombres aleatorios. No replica
+claves foráneas. Cerrar la conexión al terminar. Prueba escrituras repetidas,
+refresco parcial, cambio de versión, fallo previo al commit, protección de MOCK
+y reutilización de una ficha sin llamar nuevamente al proveedor simulado.

@@ -56,4 +56,8 @@ def read_taxpayer(connect, rut, provider, *, mock=False):
             WHERE a.rut=%s ORDER BY a.is_primary DESC, e.code
         """, (rut,))
         row["activities"] = list(cur.fetchall())
+        if not mock:
+            row["activity_choice_required"] = len(row["activities"]) > 1
+            if row["activity_choice_required"]:
+                row["business_activity"] = None
         return row
