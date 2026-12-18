@@ -61,11 +61,33 @@ def address(row):
     }
 
 
-def build(folder):
-    taxpayers = {}
+def check_digit(body):
+    """Dígito verificador módulo 11 del cuerpo del RUT."""
+    total = sum(int(n) * (2 + i % 6) for i, n in enumerate(reversed(body)))
+    return "0K987654321"[total % 11]
+
+
+def build(folder, rejected=None):
+    """Une las tres nóminas por cuerpo y DV. Cuenta en `rejected` lo descartado.
+
+    - RUT cuyo DV no cumple módulo 11: se descarta (dv_invalid).
+    - RUT repetido en la nómina de nombres con datos distintos: se descarta entero
+      (duplicate_conflict); una repetición idéntica se ignora (duplicate_same).
+    - Dirección o actividad cuyo DV no coincide con la ficha: se descarta (dv_mismatch).
+    """
+    rejected = rejected if rejected is not None else {}
+
+    def reject(reason):
+        rejected[reason] = rejected.get(reason, 0) + 1
+
+    taxpayers, conflicts = {}, set()
     for row in rows(folder, "names"):
-        taxpayers[row["RUT"]] = {
-            "rut": f"{row['RUT']}-{row['DV'].upper()}",
+        body, dv = row["RUT"].lstrip("0"), row["DV"].upper()
+        if not body or check_digit(body) != dv:
+            reject("dv_invalid")
+            continue
+        item = {
+            "rut": f"{body}-{dv}",
             "business_name": row["RAZON_SOCIAL"],
             "legal_subtype": row["COD_SUBTIPO"],
             "start_date": iso(row["FECHA_INICIO_VIG"]),
@@ -73,37 +95,56 @@ def build(folder):
             "addresses": [],
             "activities": [],
         }
+        if body in taxpayers or body in conflicts:
+            if taxpayers.get(body) == item:
+                reject("duplicate_same")
+            else:
+                reject("duplicate_conflict")
+                conflicts.add(body)
+                taxpayers.pop(body, None)
+            continue
+        taxpayers[body] = item
+
+    def owner(row):
+        item = taxpayers.get(row["RUT"].lstrip("0"))
+        if item is not None and item["rut"].split("-")[1] != row["DV"].upper():
+            reject("dv_mismatch")
+            return None
+        return item
+
     for source in ("domicile", "branch"):
         for row in rows(folder, source):
-            item = taxpayers.get(row["RUT"])
-            if item is not None and row["VIGENCIA"] == "S":
+            if row["VIGENCIA"] != "S":
+                continue
+            item = owner(row)
+            if item is not None:
                 entry = address(row)
                 if entry not in item["addresses"]:
                     item["addresses"].append(entry)
     for row in rows(folder, "activities"):
-        item = taxpayers.get(row["RUT"])
+        item = owner(row)
         if item is not None:
-            item["activities"].append({
+            entry = {
                 "code": row["CODIGO ACTIVIDAD"],
                 "description": row["DESC. ACTIVIDAD ECONOMICA"],
                 "since": iso(row["FECHA"]),
                 "vat_affected": row["AFECTA A IVA"] == "S",
                 "tax_category": row["CATEGORIA TRIBUTARIA"],
-            })
+            }
+            if entry not in item["activities"]:
+                item["activities"].append(entry)
     for item in taxpayers.values():
         # Domicilio primero; dentro de cada tipo, el registro más reciente primero.
         item["addresses"].sort(key=lambda a: a["since"] or "", reverse=True)
         item["addresses"].sort(key=lambda a: a["type"] != "DOMICILIO")
         for i, entry in enumerate(item["addresses"]):
             entry["is_primary"] = i == 0 and entry["type"] == "DOMICILIO"
-        # La nómina no marca actividad principal: se toma la más antigua como aproximación.
-        item["activities"].sort(key=lambda a: (a["since"] or "9999", a["code"]))
-        for i, entry in enumerate(item["activities"]):
-            entry["is_primary"] = i == 0
+        # La nómina no identifica el giro principal: no se marca ninguno (SII-06f).
+        item["activities"].sort(key=lambda a: a["code"])
     return taxpayers
 
 
-def write(taxpayers, out, version, source_dates, published=None):
+def write(taxpayers, out, version, source_dates, published=None, rejected=None):
     target = Path(out, version)
     target.mkdir(parents=True, exist_ok=False)
     shards = [[] for _ in range(SHARDS)]
@@ -120,6 +161,7 @@ def write(taxpayers, out, version, source_dates, published=None):
         "published": published,
         "shards": SHARDS,
         "taxpayers": len(taxpayers),
+        "rejected": rejected or {},
         "bytes": sum(sizes),
         "downloaded": source_dates,
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
@@ -140,7 +182,9 @@ def main(argv=None):
         stamp = os.path.getmtime(Path(args.zips, zip_name))
         source_dates[zip_name] = datetime.datetime.fromtimestamp(stamp, datetime.timezone.utc).date().isoformat()
     published = args.published.isoformat() if args.published else None
-    manifest = write(build(args.zips), args.out, args.version, source_dates, published)
+    rejected = {}
+    taxpayers = build(args.zips, rejected)
+    manifest = write(taxpayers, args.out, args.version, source_dates, published, rejected)
     print(json.dumps(manifest, indent=1))
 
 
