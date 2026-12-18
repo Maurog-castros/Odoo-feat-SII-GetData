@@ -1,0 +1,38 @@
+<templates xml:space="preserve">
+    <t t-name="l10n_cl_sii_partner_sync.Lookup">
+        <div class="px-3 py-2">
+            <button type="button" class="btn btn-primary" t-on-click="lookup" t-att-disabled="state.busy">
+                <t t-if="state.busy">Consultando…</t>
+                <t t-else="">Actualizar desde SII</t>
+            </button>
+        </div>
+    </t>
+    <t t-name="l10n_cl_sii_partner_sync.Review">
+        <Dialog title="'Actualizar desde SII'">
+            <p>Fuente: <t t-esc="props.source"/>. Revisa los cambios. Los campos de dirección se seleccionan juntos.</p>
+            <div class="table-responsive" t-if="state.rows.length">
+                <table class="table">
+                    <thead><tr><th>Aplicar</th><th>Campo</th><th>Actual</th><th>Propuesto</th></tr></thead>
+                    <tbody>
+                        <tr t-foreach="state.rows" t-as="row" t-key="row.key">
+                            <td><input type="checkbox" t-att-aria-label="row.label" t-att-checked="row.selected"
+                                t-on-change="ev => this.toggle(row, ev.target.checked)"/></td>
+                            <td t-esc="row.label"/><td t-esc="row.before"/><td t-esc="row.after"/>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <label t-if="props.choices.length" class="w-100">
+                Giro actual: <t t-esc="props.current"/>
+                <select class="form-select" t-model="state.choice">
+                    <option value="">Conservar el giro actual</option>
+                    <option t-foreach="props.choices" t-as="choice" t-key="choice" t-att-value="choice" t-esc="choice"/>
+                </select>
+            </label>
+            <t t-set-slot="footer">
+                <button class="btn btn-primary" t-on-click="confirm" t-att-disabled="state.busy">Aplicar a la ficha</button>
+                <button class="btn btn-secondary" t-on-click="props.close">Cancelar</button>
+            </t>
+        </Dialog>
+    </t>
+</templates>

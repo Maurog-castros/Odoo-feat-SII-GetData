@@ -1,0 +1,10 @@
+# Actualizar desde SII en Contactos · Odoo 19
+
+1. Instalar este directorio como addon en TEST con la localización chilena y Contactos.
+2. Configurar en el servidor el parámetro de sistema `sii_partner_sync.api_key` con una clave de aplicación con permiso `sii:read`. Restringir el acceso administrativo a los parámetros. La clave se usa únicamente desde Python.
+3. Dar al operador interno el grupo «Consultar contribuyentes SII» y los permisos de creación o edición correspondientes.
+4. Abrir un contacto principal chileno, escribir o modificar su RUT y pulsar «Actualizar desde SII» antes de guardar. Verificar que se consulta el valor visible y que cancelar conserva la ficha. Aplicar los campos elegidos, guardar y reabrir. Repetir con RUT inválido, contacto sin permiso y ficha de varios giros.
+
+El servicio debe exponer POST /api/v1/contribuyentes. Se exige una respuesta real con el mismo RUT. El botón no guarda automáticamente. Las direcciones se seleccionan juntas. La región se obtiene de una comuna única de Chile. Se omiten domicilios ambiguos y valores vacíos. El correo DTE requiere l10n_cl_edi, un campo presente en la vista y una fuente con datos. El subtipo legal no determina la clasificación tributaria de Odoo.
+
+Desde la raíz, ejecutar `python -m unittest discover -s tests` y `node tests/partner_form.cjs` con jsdom 26 y @odoo/owl 2 disponibles. La prueba OWL simula ORM, diálogo y registro. Falta validar los permisos, onchanges, vista heredada y persistencia en una instalación Odoo.

@@ -1,0 +1,44 @@
+import importlib.util
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from xml.etree import ElementTree
+
+ROOT = Path(__file__).resolve().parents[1] / "addons" / "l10n_cl_sii_partner_sync"
+spec = importlib.util.spec_from_file_location("sync_lookup", ROOT / "lookup.py")
+lookup = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lookup)
+
+
+class PartnerSync(unittest.TestCase):
+    def test_rut(self):
+        self.assertEqual(lookup.normalize("CL 76.997.485-7"), "76997485-7")
+        for value in (False, "", "76997485-8", "0-0"):
+            self.assertIsNone(lookup.normalize(value))
+
+    @patch.object(lookup.requests, "post")
+    def test_identity(self, post):
+        response = post.return_value
+        response.status_code = 200
+        for rut, mock in [("97004000-5", False), ("76997485-7", True)]:
+            response.json.return_value = dict(rut=rut, mock=mock)
+            with self.assertRaises(ValueError):
+                lookup.fetch("76997485-7", "test")
+        response.json.return_value = dict(rut="76.997.485-7", mock=False)
+        lookup.fetch("76997485-7", "test")
+        self.assertEqual(post.call_args.kwargs["json"], {"rut": "76997485-7"})
+        self.assertFalse(post.call_args.kwargs["allow_redirects"])
+
+    def test_partial(self):
+        home = dict(type="DOMICILIO", full_address="Calle 1, 2005", commune="Santiago")
+        data = dict(business_name="Empresa", addresses=[home], dte_email=None,
+                    activities=[dict(description="A"), dict(description="B")])
+        values, choices = lookup.proposals(data)
+        self.assertEqual(values, dict(name="Empresa", street="Calle 1", street2="2005", city="Santiago"))
+        self.assertEqual(choices, ["A", "B"])
+        data["addresses"].append(home)
+        self.assertEqual(lookup.proposals(data)[0], {"name": "Empresa"})
+
+    def test_xml(self):
+        for path in ROOT.rglob("*.xml"):
+            ElementTree.parse(path)

@@ -1,0 +1,16 @@
+<odoo>
+    <record id="group_lookup" model="res.groups">
+        <field name="name">Consultar contribuyentes SII</field>
+    </record>
+    <record id="partner_form" model="ir.ui.view">
+        <field name="name">res.partner.form.sii.lookup</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="before">
+                <widget name="sii_lookup" groups="l10n_cl_sii_partner_sync.group_lookup"
+                        invisible="parent_id or type != 'contact'"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>
