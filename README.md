@@ -194,6 +194,7 @@ Formato verificado con el archivo del 2026-12-17 (154 MB, ~1,78 millones de fila
 El SII no pone comillas a la razón social. Por eso puede traer `;` y saltos de línea. El lector toma el RUT de la primera columna, las demás desde la derecha, y une los registros partidos.
 Cerca del 91 % de las casillas corresponden a `FacturacionMIPYME@sii.cl`, la casilla del sistema gratuito del SII.
 
+0. Requiere `requests` y `cryptography`. Definir `SII_CERT_PATH` y `SII_CERT_PASS` en `.env`. El certificado debe estar habilitado para Mi SII y su titular debe ser usuario autorizado de la empresa. Ejecutar `python scripts/sii_cert.py download DIRECTORIO_PRIVADO`. La descarga demora unos 3 segundos y reintenta dos veces porque el SII responde a veces 500 o sin CSV. Para cotejar casillas, ejecutar `python scripts/sii_cert.py lookup RUT ...`, que muestra el correo enmascarado. En la prueba del 2026-12-18 coincidieron 20 de 20 RUT al azar.
 1. Ejecutar `python scripts/padron_dte.py ARCHIVO.csv --encoding cp1252`. Solo imprime conteos y no guarda contactos.
 2. Revisar los conteos y cotejar algunas casillas con la consulta individual autorizada. Un mismo RUT con dos direcciones distintas queda excluido.
 3. Para indexar, agregar `--folder DIRECTORIO_PRIVADO --company RUT_EMPRESA --cutoff AAAA-MM-DD`. Usar la fecha del padrón y una carpeta con acceso restringido. SQLite guarda los correos sin cifrado propio. Una fecha igual o anterior se rechaza.

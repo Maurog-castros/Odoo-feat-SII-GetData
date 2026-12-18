@@ -39,6 +39,13 @@ class PartnerSync(unittest.TestCase):
         data["addresses"].append(home)
         self.assertEqual(lookup.proposals(data)[0], {"name": "Empresa"})
 
+    def test_dte_email_never_touches_commercial_email(self):
+        values = lookup.proposals(dict(dte_email=" dte@example.org "))[0]
+        self.assertEqual(values, {"l10n_cl_dte_email": "dte@example.org"})
+        for missing in (None, "", "  "):
+            values = lookup.proposals(dict(business_name="Empresa", dte_email=missing))[0]
+            self.assertEqual(values, {"name": "Empresa"})
+
     def test_xml(self):
         for path in ROOT.rglob("*.xml"):
             ElementTree.parse(path)
