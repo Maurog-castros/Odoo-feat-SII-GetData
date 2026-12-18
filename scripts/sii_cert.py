@@ -31,6 +31,7 @@ if not __package__:
 from dte_service.rut import normalize
 
 AUTH_URL = "https://herculesr.sii.cl/cgi_AUT2000/CAutInicio.cgi"
+LOGOUT_URL = "https://zeusr.sii.cl/cgi_AUT2000/autTermino.cgi"
 PALENA = "https://palena.sii.cl/cvc_cgi/dte/"
 DOWNLOAD_URL = PALENA + "ce_empresas_dwnld"
 LOOKUP_URL = PALENA + "ce_consulta_e"
@@ -89,8 +90,19 @@ def session(cert_path, password):
                              timeout=60)
         response.raise_for_status()
         if "TOKEN" not in http.cookies:
-            raise SiiError("El SII rechazó el certificado. Revisar que esté habilitado en Mi SII")
-        yield http
+            raise SiiError("El SII no inició sesión: " + _sii_alert(response))
+        try:
+            yield http
+        finally:
+            # El SII limita las sesiones abiertas por titular (código 01.01.215.500.720.27).
+            with contextlib.suppress(requests.RequestException):
+                http.get(LOGOUT_URL, timeout=30)
+
+
+def _sii_alert(response):
+    match = re.search(r"alert\('(.*?)'\)", response.text, re.S)
+    text = match[1] if match else _page_text(response)
+    return re.sub(r"\s+", " ", text.replace("\\n", " "))[:300].strip() or "sin detalle"
 
 
 def _page_text(response):
@@ -202,7 +214,7 @@ def main():
                         print(normalize(value), mask(lookup(http, value)))
             return
         except (SiiError, requests.RequestException) as exc:
-            if attempt == ATTEMPTS or "autorizado" in str(exc) or "certificado" in str(exc):
+            if attempt == ATTEMPTS or "autorizado" in str(exc) or "no inició sesión" in str(exc):
                 parser.exit(1, f"error: {exc}\n")
             print(f"intento {attempt} fallido: {exc}", file=sys.stderr)
             time.sleep(RETRY_SECONDS)
