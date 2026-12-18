@@ -10,11 +10,11 @@ MOCKS = {"99000001-8", "99000005-0", "99000014-K"}
 CONFIG = ROOT.parent / ".sii-private" / ".siimock.json"
 sys.path.insert(0, str(ROOT / "pymysql-1.2.4-py3-none-any.whl"))
 if __package__:
-    from . import nominas
+    from . import nominas, cache_api
     from .access import serve
 else:
     sys.path.insert(0, str(ROOT))
-    import nominas
+    import nominas, cache_api
     from access import serve
 
 REAL_ROUTE = "/api/v1/contribuyentes"
@@ -70,11 +70,26 @@ def preview(env, headers, real=False):
                          charset="utf8mb4", connect_timeout=4, read_timeout=6,
                          cursorclass=pymysql.cursors.DictCursor) as con, con.cursor() as cur:
         if real:
-            return serve(cur, env, headers, lambda: query(env, cur, True), "sii:read", REAL_ROUTE)
+            def handle():
+                options = config.get("taxpayer_cache")
+                if options is None:
+                    return query(env, cur, True)
+
+                def connect():
+                    return pymysql.connect(
+                        host="127.0.0.1", database=config["database"],
+                        user=options["user"], password=options["password"],
+                        charset="utf8mb4", connect_timeout=4, read_timeout=6, write_timeout=6,
+                        autocommit=False, cursorclass=pymysql.cursors.DictCursor,
+                    )
+
+                return query(env, cur, True, (options, connect))
+
+            return serve(cur, env, headers, handle, "sii:read", REAL_ROUTE)
         return serve(cur, env, headers, lambda: query(env, cur))
 
 
-def query(env, cur, real=False):
+def query(env, cur, real=False, cache=None):
     try:
         length = int(env.get("CONTENT_LENGTH") or 0)
         if not 0 < length <= 256:
@@ -87,7 +102,11 @@ def query(env, cur, real=False):
         return "400 Bad Request", {"error": "RUT inválido"}
     if real:
         try:
-            data = nominas.lookup(rut)
+            data = cache_api.lookup(rut, *cache) if cache else nominas.lookup(rut)
+        except cache_api.SourceUnavailable as exc:
+            return "503 Service Unavailable", {"error": str(exc), "has_history": exc.has_history}
+        except cache_api.CacheUnavailable:
+            return "503 Service Unavailable", {"error": "Consulta no disponible"}
         except Exception as exc:
             print("Nominas lookup:", type(exc).__name__, file=sys.stderr)
             return "503 Service Unavailable", {"error": "Fuente tributaria no disponible"}
