@@ -1,7 +1,89 @@
 """Punto de entrada WSGI para la API de contribuyentes."""
 
 import json
+import re
+import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+MOCKS = {"99000001-8", "99000005-0", "99000014-K"}
+CONFIG = ROOT.parent / ".sii-private" / ".siimock.json"
+sys.path.insert(0, str(ROOT / "pymysql-1.2.4-py3-none-any.whl"))
+if __package__:
+    from .access import serve
+else:
+    sys.path.insert(0, str(ROOT))
+    from access import serve
+
+
+def normalize(value):
+    if not isinstance(value, str):
+        return None
+    text = value.strip().upper().removeprefix("CL").replace(" ", "")
+    if not re.fullmatch(r"(?:[0-9]{1,8}|[0-9]{1,2}(?:\.[0-9]{3}){1,2})-?[0-9K]", text):
+        return None
+    digits = text.replace(".", "").replace("-", "")
+    total = sum(int(n) * (2 + i % 6) for i, n in enumerate(digits[:-1][::-1]))
+    if "0K987654321"[total % 11] != digits[-1]:
+        return None
+    return digits[:-1] + "-" + digits[-1]
+
+
+def lookup(cur, rut):
+    cur.execute("""SELECT t.rut, t.business_name, t.business_activity, t.dte_email
+                   FROM taxpayers t JOIN data_providers p ON t.provider_id=p.id
+                   WHERE t.rut=%s AND t.status='MOCK' AND p.code='SII_MOCK_V1'""", (rut,))
+    data = cur.fetchone()
+    if not data:
+        return None
+    cur.execute("""SELECT full_address, commune, region, is_primary
+                   FROM taxpayer_addresses WHERE rut=%s ORDER BY id""", (rut,))
+    data["addresses"] = cur.fetchall()
+    cur.execute("""SELECT e.code, e.description, a.is_primary FROM taxpayer_activities a
+                   JOIN economic_activities e ON e.code=a.activity_code
+                   WHERE a.rut=%s ORDER BY e.code""", (rut,))
+    data["activities"] = cur.fetchall()
+    return {"mock": True, **data}
+
+
+def preview(env, headers):
+    config = json.loads(CONFIG.read_text(encoding="utf8"))
+    origin = env.get("HTTP_ORIGIN")
+    if origin and origin != config["origin"]:
+        return "403 Forbidden", {"error": "Origen no permitido"}
+    if origin:
+        headers.extend([("Access-Control-Allow-Origin", origin), ("Vary", "Origin"),
+                        ("Access-Control-Allow-Methods", "POST, OPTIONS"),
+                        ("Access-Control-Allow-Headers", "Content-Type, Authorization")])
+    if env["REQUEST_METHOD"] == "OPTIONS":
+        return "200 OK", {}
+    if env["REQUEST_METHOD"] != "POST":
+        headers.append(("Allow", "POST, OPTIONS"))
+        return "405 Method Not Allowed", {"error": "Usa POST"}
+    import pymysql
+    with pymysql.connect(host="127.0.0.1", user=config["user"], autocommit=True,
+                         password=config["password"], database=config["database"],
+                         charset="utf8mb4", connect_timeout=4, read_timeout=6,
+                         cursorclass=pymysql.cursors.DictCursor) as con, con.cursor() as cur:
+        return serve(cur, env, headers, lambda: query(env, cur))
+
+
+def query(env, cur):
+    try:
+        length = int(env.get("CONTENT_LENGTH") or 0)
+        if not 0 < length <= 256:
+            raise ValueError
+        payload = json.loads(env["wsgi.input"].read(length))
+        rut = normalize(payload.get("rut")) if isinstance(payload, dict) else None
+    except ValueError:
+        rut = None
+    if not rut:
+        return "400 Bad Request", {"error": "RUT inválido"}
+    data = lookup(cur, rut) if rut in MOCKS else None
+    if not data:
+        return "404 Not Found", {"error": "Sin ficha de prueba"}
+    return "200 OK", data
+
 
 _revision_file = Path(__file__).with_name("deploy-revision.txt")
 REVISION = _revision_file.read_text(encoding="ascii").strip() if _revision_file.exists() else "local"
@@ -12,7 +94,13 @@ def application(environ, start_response):
     method = environ["REQUEST_METHOD"]
     headers = [("Content-Type", "application/json; charset=utf-8"),
                ("Cache-Control", "no-store")]
-    if path not in ("/", "/api/v1/health"):
+    if path == "/api/v1/mock/contribuyentes":
+        try:
+            status, data = preview(environ, headers)
+        except Exception as exc:
+            print("Mock lookup:", type(exc).__name__, file=sys.stderr)
+            status, data = "503 Service Unavailable", {"error": "Consulta de prueba no disponible"}
+    elif path not in ("/", "/api/v1/health"):
         status, data = "404 Not Found", {"error": "Ruta no encontrada"}
     elif method not in ("GET", "HEAD"):
         status, data = "405 Method Not Allowed", {"error": "Método no permitido"}

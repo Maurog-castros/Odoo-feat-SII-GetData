@@ -1,6 +1,32 @@
 # Odoo – Integración SII Chile
 
-> Estado: API WSGI de estado publicada y esquema inicial de MariaDB creado. Addon de Odoo pendiente.
+> Estado: consulta de fichas ficticias desde Contactos en Odoo 19 de desarrollo. La actualización del contacto y la consulta a fuentes reales siguen pendientes.
+
+## Consulta de prueba
+
+En Odoo de desarrollo, entrar como administrador en **Contactos → Probar consulta por RUT**. Elegir un caso y pulsar **Consultar API**. El módulo importable `addons/sii_mock_preview` muestra una vista previa sin escribir en Contactos.
+
+| RUT de prueba | Resultado |
+| --- | --- |
+| 99.000.001-8 | Ficha completa |
+| 99.000.005-0 | Correo DTE ausente |
+| 99.000.014-K | Dos domicilios y dos actividades |
+| 99.000.002-6 | Sin ficha, HTTP 404 |
+
+El navegador llama a `POST /api/v1/mock/contribuyentes` con JSON `{"rut":"99000001-8"}`. Solo se consultan los tres RUT permitidos, con estado MOCK y proveedor SII_MOCK_V1. Los identificadores son sintéticos y no se ha comprobado si están asignados. No enviarlos a servicios reales.
+
+La clave de demostración se obtiene del parámetro de Odoo `sii_mock_preview.token` y llega al navegador del administrador. Sirve únicamente para estas fichas. Antes de trabajar con datos reales, mover la llamada al servidor de Odoo y sustituir la clave.
+
+## Acceso a la API de prueba
+
+1. Aplicar las migraciones 001 y 002 en orden con un usuario de instalación. La segunda requiere soporte para DELIMITER y creación de procedimientos. Cargar `database/fixtures/mock.sql` una sola vez en una transacción.
+2. Instalar PyMySQL 1.2.4 en Python 3.11 o colocar su wheel en la raíz de la app. Configurar `~/.sii-private/.siimock.json` fuera del directorio público con `user`, `password`, `database` y el `origin` exacto de Odoo. La cuenta web necesita SELECT y ejecución de `api_log_mock`. Mantener privado el directorio de configuración.
+3. Registrar en `api_clients` un cliente DEV o TEST habilitado. Generar una clave aleatoria con 32 bytes de entropía codificados en base64url sin relleno. En `api_keys` guardar únicamente su prefijo, el resumen SHA-256 binario de la cadena completa, nombre, cliente, permisos `["mock:read"]` y vencimiento UTC.
+4. Configurar la clave en Odoo, importar el ZIP de la carpeta `sii_mock_preview` y recargar Contactos. El cliente envía `Authorization: Bearer <clave>`. Para rotarla, probar la nueva antes de completar `revoked_at` de la anterior. El flujo de GitHub solo despliega la API.
+
+Las respuestas 200 y 404 de consultas autorizadas consumen cuota por cliente, compartida por todas sus claves. Los periodos empiezan a medianoche UTC del día y del primer día del mes. Cero bloquea las consultas. No eliminar registros del mes en curso porque se usan para calcular consumo. Un bloqueo de MariaDB por cliente serializa la comprobación y el registro.
+
+Los estados 401, 403 y 429 indican credencial inválida, permiso insuficiente o cuota agotada. Se auditan las solicitudes de consulta que llegan al control de acceso. Quedan fuera las comprobaciones de salud, las solicitudes previas CORS, los rechazos anteriores a la autenticación y las interrupciones de la base. El registro de acceso omite RUT, claves completas y cuerpos de solicitud y respuesta.
 
 ## Despliegue de la API
 

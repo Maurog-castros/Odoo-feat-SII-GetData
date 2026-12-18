@@ -1,0 +1,9 @@
+<odoo>
+    <record id="preview_action" model="ir.actions.client">
+        <field name="name">Probar consulta por RUT</field>
+        <field name="tag">sii_mock_preview.lookup</field>
+    </record>
+    <menuitem id="preview_menu" name="Probar consulta por RUT"
+              parent="contacts.menu_contacts" action="preview_action"
+              groups="base.group_system" sequence="85"/>
+</odoo>
