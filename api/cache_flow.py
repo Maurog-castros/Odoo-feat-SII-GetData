@@ -64,6 +64,8 @@ def resolve(connect, rut, provider, fetch, persist, *, expected_version, default
                 return row
             try:
                 data = fetch(rut)
+            except CacheUnavailable:
+                raise
             except Exception:
                 raise SourceUnavailable(row is not None) from None
             if data is None:

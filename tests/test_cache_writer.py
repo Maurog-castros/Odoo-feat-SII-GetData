@@ -112,6 +112,27 @@ def exercise_mariadb(db):
             assert result["business_activity"] == "Software"
             assert not result["activity_choice_required"]
         fetch.assert_called_once_with(RUT)
+        from api import cache_api
+
+        options = {"version": "v4", "ttl_hours": 12}
+        payload = partial | dict(data_version="v4", business_name="Demo",
+                                 start_date="2020-01-01", addresses=[
+                                     dict(full_address="Test 123", type="DOMICILIO",
+                                          since="01-01-2020", is_primary=True)])
+        payload["activities"] = [dict(a, since="2020-01-01", tax_category="1",
+                                      vat_affected=True) for a in partial["activities"]]
+        with patch.object(cache_api.nominas, "lookup", return_value=payload) as remote:
+            first = cache_api.lookup(RUT, options, connect)
+            assert first == cache_api.lookup(RUT, options, connect)
+            remote.assert_called_once_with(RUT)
+        assert first["business_activity"] is None and first["activity_choice_required"]
+        assert first["activities"] == payload["activities"]
+        assert first["addresses"][0]["since"] == "01-01-2020"
+        assert first["addresses"][0]["type"] == "DOMICILIO"
+        assert first["start_date"] == "2020-01-01"
+        assert first["dte_email"] is None and "source_meta" not in first
+        cur.execute("SELECT COUNT(*) AS n FROM taxpayers")
+        assert cur.fetchone()["n"] == 1
         cur.execute("UPDATE taxpayers SET status='MOCK' WHERE rut=%s", (RUT,))
         db.commit()
         try:

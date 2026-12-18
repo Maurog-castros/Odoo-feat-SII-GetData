@@ -1,5 +1,8 @@
 """Lectura de fichas en MariaDB. Fechas DATETIME en UTC sin zona horaria."""
 
+import json
+
+
 def is_fresh(row, now, *, default_hours=None, expected_version=None):
     """Evalúa una ficha sin renovar fechas. No sustituye la validación del corte."""
     synced = row["last_sync_at"]
@@ -33,6 +36,7 @@ def read_taxpayer(connect, rut, provider, *, mock=False):
         cur.execute("""
             SELECT t.rut, t.business_name, t.trade_name, t.taxpayer_type,
                    t.business_activity, t.start_date, t.termination_date, t.dte_email,
+                   JSON_EXTRACT(t.extra_data, '$.source_meta') AS source_meta,
                    t.status, t.last_sync_at, t.expires_at, p.code AS source,
                    p.cache_ttl_hours,
                    JSON_UNQUOTE(JSON_EXTRACT(t.extra_data, '$.data_version')) AS data_version
@@ -46,8 +50,8 @@ def read_taxpayer(connect, rut, provider, *, mock=False):
         if row is None:
             return None
         cur.execute("""
-            SELECT full_address, commune, city, region, country_code, is_primary
-            FROM taxpayer_addresses WHERE rut=%s ORDER BY is_primary DESC, id
+            SELECT address_type, full_address, commune, city, region, country_code, is_primary
+            FROM taxpayer_addresses WHERE rut=%s ORDER BY id
         """, (rut,))
         row["addresses"] = list(cur.fetchall())
         cur.execute("""
@@ -56,6 +60,8 @@ def read_taxpayer(connect, rut, provider, *, mock=False):
             WHERE a.rut=%s ORDER BY a.is_primary DESC, e.code
         """, (rut,))
         row["activities"] = list(cur.fetchall())
+        if isinstance(row.get("source_meta"), str):
+            row["source_meta"] = json.loads(row["source_meta"])
         if not mock:
             row["activity_choice_required"] = len(row["activities"]) > 1
             if row["activity_choice_required"]:

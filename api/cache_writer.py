@@ -1,6 +1,9 @@
 """Persistencia de respuestas validadas de la nómina, en una conexión propia."""
 
 
+import json
+
+
 def _text(value):
     return value.strip() or None if value is not None else None
 
@@ -73,22 +76,32 @@ def save_taxpayer(connect, provider, data):
                 ON DUPLICATE KEY UPDATE rut=rut
             """, (rut, source["id"]))
             cur.execute("""
-                SELECT provider_id, status FROM taxpayers WHERE rut=%s FOR UPDATE
+                SELECT provider_id, status, JSON_EXTRACT(extra_data, '$.source_meta') AS meta
+                FROM taxpayers WHERE rut=%s FOR UPDATE
             """, (rut,))
             row = cur.fetchone()
             if row["provider_id"] != source["id"] or (row["status"] or "").upper() == "MOCK":
                 raise ValueError("El RUT pertenece a otra fuente o es simulado")
+            meta = json.loads(row.get("meta") or "{}")
+            if addresses:
+                meta["address_dates"] = [a.get("since") for a in addresses]
+            if activities:
+                meta["activities"] = {
+                    a["code"]: {key: a.get(key) for key in ("vat_affected", "tax_category")}
+                    for a in activities
+                }
             cur.execute("""
                 UPDATE taxpayers SET business_name=COALESCE(%s,business_name),
                   business_activity=IF(%s,NULL,COALESCE(%s,business_activity)),
                   dte_email=COALESCE(%s,dte_email), start_date=COALESCE(%s,start_date),
                   termination_date=COALESCE(%s,termination_date),
                   taxpayer_type=COALESCE(%s,taxpayer_type),
-                  extra_data=JSON_SET(COALESCE(extra_data,JSON_OBJECT()),'$.data_version',%s),
+                  extra_data=JSON_SET(COALESCE(extra_data,JSON_OBJECT()),'$.data_version',%s,
+                                      '$.source_meta',JSON_EXTRACT(%s,'$')),
                   last_sync_at=UTC_TIMESTAMP(), expires_at=NULL WHERE rut=%s
             """, (name, ambiguous, giro, _text(data.get("dte_email")),
                   data.get("start_date") or None, data.get("ended_date") or None,
-                  _text(data.get("legal_subtype")), version, rut))
+                  _text(data.get("legal_subtype")), version, json.dumps(meta), rut))
             _replace_details(cur, rut, addresses, activities)
             db.commit()
         except Exception:

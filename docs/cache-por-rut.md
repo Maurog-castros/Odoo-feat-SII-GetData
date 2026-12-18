@@ -91,3 +91,33 @@ copias temporales vacías de las cinco tablas con nombres aleatorios. No replica
 claves foráneas. Cerrar la conexión al terminar. Prueba escrituras repetidas,
 refresco parcial, cambio de versión, fallo previo al commit, protección de MOCK
 y reutilización de una ficha sin llamar nuevamente al proveedor simulado.
+
+## Integración opcional de la API
+
+La ruta POST /api/v1/contribuyentes conserva la consulta directa si falta
+taxpayer_cache en el archivo privado .siimock.json. Para un ensayo aislado,
+agregar un objeto taxpayer_cache con las siguientes propiedades.
+
+- version debe ser la cadena exacta de una nómina publicada y verificada.
+- ttl_hours debe ser un entero positivo acordado para el entorno. El valor
+  específico del proveedor tiene prioridad. Un cero en la fuente bloquea el uso.
+- user y password corresponden a una cuenta dedicada de caché sobre la misma
+  base. Mantener la cuenta de cuotas y auditoría separada. No incluir secretos
+  en el repositorio ni entregar estos parámetros al navegador.
+
+Verificar primero las migraciones, la fuente habilitada y los permisos de
+lectura y escritura de la cuenta de caché. El proceso necesita conexiones
+simultáneas para cuotas, bloqueo y operaciones de datos. Los fallos de conexión
+no autorizan una consulta directa de respaldo. Para volver al modo directo,
+retirar el objeto de configuración. No se eliminan las fichas existentes.
+
+Cada solicitud sigue pasando por autenticación, cuota y api_log_request.
+Los errores del proveedor pueden incluir has_history sin devolver datos
+históricos. Las fechas de domicilio y atributos tributarios adicionales se
+conservan en extra_data.source_meta. La respuesta pública no expone esos
+campos internos ni el correo almacenado en la base.
+
+Las pruebas WSGI simulan el controlador y verifican las llamadas de auditoría.
+El ensayo exercise_mariadb comprueba por separado el recorrido de datos
+con tablas temporales y una nómina simulada. Antes de activar la configuración
+validar el procedimiento de auditoría y las claves foráneas en TEST.
