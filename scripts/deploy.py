@@ -65,6 +65,9 @@ def deploy():
         ftp.login(os.environ["FTPS_USER"], os.environ["FTPS_PASSWORD"])
         ftp.prot_p()
         root = set(ftp.nlst())
+        if "sii_api_app" in root and "public_html" in root:
+            ftp.cwd("sii_api_app")
+            root = set(ftp.nlst())
         if not {"tmp", "passenger_wsgi.py"} <= root or "public_html" in root:
             raise RuntimeError("La raíz FTPS no corresponde a la aplicación")
         revision = files.pop("deploy-revision.txt")
