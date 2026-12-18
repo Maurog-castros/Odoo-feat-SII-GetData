@@ -17,18 +17,27 @@ from scripts import build_nominas
 
 NAMES = ("RUT\tDV\tCOD_SUBTIPO\tRAZON_SOCIAL\tFECHA_INICIO_VIG\tFECHA_TG_VIG\n"
          "97004000\t5\t218\tBANCO DE PRUEBA\t01-01-1993\t\n"
-         "76000001\tk\t223\tCERRADA SPA\t02-03-2015\t30-06-2020\n")
+         "76000006\tk\t223\tCERRADA SPA\t02-03-2015\t30-06-2020\n"
+         "430297\tK\t212\tDV INVALIDO EIRL\t\t\n"
+         "76000003\t5\t223\tPRIMERA SPA\t01-01-2020\t\n"
+         "76000003\t5\t223\tOTRA SPA\t01-01-2020\t\n"
+         "76000021\t3\t223\tREPETIDA SPA\t01-01-2021\t\n"
+         "76000021\t3\t223\tREPETIDA SPA\t01-01-2021\t\n")
 ADDRESS_HEADER = ("RUT\tDV\tVIGENCIA\tFECHA\tTIPO_DIRECCION\tCALLE\tNUMERO\tBLOQUE\t"
                   "DEPARTAMENTO\tVILLA_POBLACION\tCIUDAD\tCOMUNA\tREGION\n")
 DOMICILE = ADDRESS_HEADER + (
     "97004000\t5\tN\t2010-01-01\tDOMICILIO\tVIEJA\t1\t\t\t\tSANTIAGO\tSANTIAGO\tXIII REGION METROPOLITANA\n"
-    "97004000\t5\tS\t2024-05-29\tDOMICILIO\tAHUMADA\t251\t\t\t\tSANTIAGO\tSANTIAGO\tXIII REGION METROPOLITANA\n")
+    "97004000\t5\tS\t2024-05-29\tDOMICILIO\tAHUMADA\t251\t\t\t\tSANTIAGO\tSANTIAGO\tXIII REGION METROPOLITANA\n"
+    "97004000\t9\tS\t2025-01-01\tDOMICILIO\tAJENA\t9\t\t\t\tSANTIAGO\tSANTIAGO\tXIII REGION METROPOLITANA\n")
 BRANCH = ADDRESS_HEADER + (
     "97004000\t5\tS\t2016-09-13\tSUCURSAL\t12 NORTE\t785\t\t\t\tVINA DEL MAR\tVINA DEL MAR\tV REGION VALPARAISO\n"
     "97004000\t5\tS\t2016-09-13\tSUCURSAL\t12 NORTE\t785\t\t\t\tVINA DEL MAR\tVINA DEL MAR\tV REGION VALPARAISO\n")
 ACTIVITIES = ("RUT\tDV\tCODIGO ACTIVIDAD\tDESC. ACTIVIDAD ECONOMICA\tFECHA\tAFECTA A IVA\tCATEGORIA TRIBUTARIA\n"
               "97004000\t5\t641990\tOTROS TIPOS DE INTERMEDIACION MONETARIA\t06-02-2008\tS\t1\n"
-              "97004000\t5\t641910\tACTIVIDADES BANCARIAS\t01-01-1993\tS\t1\n")
+              "97004000\t5\t641910\tACTIVIDADES BANCARIAS\t01-01-1993\tS\t1\n"
+              "97004000\t9\t999999\tACTIVIDAD AJENA\t01-01-2000\tS\t1\n"
+              "76000021\t3\t620100\tPROGRAMACION INFORMATICA\t01-01-2021\tS\t1\n"
+              "76000021\t3\t620100\tPROGRAMACION INFORMATICA\t01-01-2021\tS\t1\n")
 
 
 def write_zips(folder):
@@ -58,11 +67,19 @@ class BuildTests(unittest.TestCase):
     def test_shards_and_manifest(self):
         manifest = json.loads(Path(self.out, "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual((manifest["version"], manifest["shards"], manifest["taxpayers"]),
-                         ("20261125", 1000, 2))
+                         ("20261125", 1000, 3))
+        self.assertEqual(manifest["rejected"], {"dv_invalid": 1, "duplicate_conflict": 1,
+                                                "duplicate_same": 1, "dv_mismatch": 2})
         self.assertEqual(manifest["published"], "2026-11-25")
         self.assertEqual(len(list(Path(self.out, "20261125").iterdir())), 1000)
-        closed = self.read_shard(76000001 % 1000)[0]
-        self.assertEqual((closed["rut"], closed["ended_date"]), ("76000001-K", "2020-06-30"))
+        closed = self.read_shard(76000006 % 1000)[0]
+        self.assertEqual((closed["rut"], closed["ended_date"]), ("76000006-K", "2020-06-30"))
+
+    def test_rejects_ambiguous_and_foreign_rows(self):
+        ruts = {item["rut"] for n in range(1000) for item in self.read_shard(n)}
+        self.assertEqual(ruts, {"97004000-5", "76000006-K", "76000021-3"})
+        repeated = self.read_shard(76000021 % 1000)[0]
+        self.assertEqual([a["code"] for a in repeated["activities"]], ["620100"])
 
     def test_record(self):
         bank = self.read_shard(97004000 % 1000)[0]
@@ -72,7 +89,7 @@ class BuildTests(unittest.TestCase):
         self.assertEqual([a["is_primary"] for a in bank["addresses"]], [True, False])
         self.assertEqual(bank["addresses"][1]["commune"], "Vina Del Mar")
         self.assertEqual([a["code"] for a in bank["activities"]], ["641910", "641990"])
-        self.assertTrue(bank["activities"][0]["is_primary"])
+        self.assertTrue(all("is_primary" not in a for a in bank["activities"]))
 
     def test_lookup_reads_manifest_and_shard(self):
         root = self.out
@@ -91,8 +108,54 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(fetch.call_count, 3)  # manifiesto + 2 shards; el tercero sale de caché
         self.assertFalse(data["mock"])
         self.assertEqual(data["business_name"], "BANCO DE PRUEBA")
-        self.assertEqual(data["business_activity"], "ACTIVIDADES BANCARIAS")
+        self.assertIsNone(data["business_activity"])  # dos actividades: elige el usuario
+        self.assertTrue(data["activity_choice_required"])
         self.assertEqual((data["source"], data["data_version"]), ("SII_NOMINAS_PJ", "20261125"))
+
+
+class ReaderTests(unittest.TestCase):
+    def setUp(self):
+        nominas._manifest.update(at=0.0, data=None)
+        nominas._shards.clear()
+
+    def lookup(self, rut, lines):
+        shard = gzip.compress("\n".join(json.dumps(x) for x in lines).encode())
+        manifest = json.dumps({"source": "SII_NOMINAS_PJ", "version": "v1", "shards": 1000}).encode()
+        fetch = lambda config, key, timeout=6: manifest if key.endswith("manifest.json") else shard
+        with patch.object(nominas, "fetch", side_effect=fetch):
+            return nominas.lookup(rut, {"prefix": "nominas/"})
+
+    def item(self, rut, activities=()):
+        return {"rut": rut, "business_name": "X", "legal_subtype": "223", "start_date": None,
+                "ended_date": None, "addresses": [], "activities": list(activities)}
+
+    def activity(self, code, primary=None):
+        entry = {"code": code, "description": "ACT " + code, "since": None,
+                 "vat_affected": True, "tax_category": "1"}
+        return entry | ({"is_primary": primary} if primary is not None else {})
+
+    def test_only_exact_unique_rut(self):
+        self.assertIsNone(self.lookup("97004000-5", [self.item("97004000-5"), self.item("97004000-5")]))
+        self.setUp()
+        self.assertIsNone(self.lookup("97004000-5", [{"business_name": "SIN RUT"}, self.item("97004000-K")]))
+        self.setUp()
+        self.assertEqual(self.lookup("97004000-5", [self.item("97004000-5")])["rut"], "97004000-5")
+
+    def test_activity_choice(self):
+        single = self.lookup("97004000-5", [self.item("97004000-5", [self.activity("641910")])])
+        self.assertEqual((single["business_activity"], single["activity_choice_required"]),
+                         ("ACT 641910", False))
+        self.setUp()
+        # Datos ya publicados con is_primary inferido: el lector lo ignora.
+        multiple = self.lookup("97004000-5", [self.item("97004000-5", [
+            self.activity("641990", True), self.activity("641910", False)])])
+        self.assertIsNone(multiple["business_activity"])
+        self.assertTrue(multiple["activity_choice_required"])
+        self.assertEqual([a["code"] for a in multiple["activities"]], ["641910", "641990"])
+        self.assertTrue(all("is_primary" not in a for a in multiple["activities"]))
+        self.setUp()
+        none = self.lookup("97004000-5", [self.item("97004000-5")])
+        self.assertEqual((none["business_activity"], none["activity_choice_required"]), (None, False))
 
 
 class SignatureTests(unittest.TestCase):

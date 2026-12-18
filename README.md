@@ -164,7 +164,14 @@ python scripts/upload_nominas.py <salida> --bucket <bucket> --profile <perfil_aw
 
 `build_nominas.py` genera 1.000 archivos `jsonl.gz` repartidos por `RUT % 1000`. `upload_nominas.py` los sube a S3 privado, guarda una copia del manifiesto en la carpeta de la versión y publica `manifest.json` al final, que activa la versión. Para revertir, se copia el manifiesto de la versión anterior sobre `nominas/manifest.json`; la API lo toma en hasta 10 minutos.
 
-`POST /api/v1/contribuyentes` con `{"rut": "..."}` lee el manifiesto y un solo archivo desde S3 (`api/nominas.py`, firma SigV4 sin dependencias). Exige el permiso `sii:read`, independiente de `mock:read`. Requiere:
+`POST /api/v1/contribuyentes` con `{"rut": "..."}` lee el manifiesto y un solo archivo desde S3 (`api/nominas.py`, firma SigV4 sin dependencias). Exige el permiso `sii:read`, independiente de `mock:read`.
+
+Reglas de la respuesta:
+
+- Solo se entrega la ficha cuyo RUT y dígito verificador coinciden exactamente con el pedido. El generador descarta RUT con DV inválido, RUT repetidos con datos distintos y direcciones o actividades con otro DV; los conteos quedan en `rejected` del manifiesto.
+- La nómina no identifica el giro principal. `business_activity` solo se completa cuando hay una única actividad; con varias queda en `null` y `activity_choice_required` es `true`, y Odoo debe pedir la elección al usuario. Los códigos de `activities` corresponden al catálogo `l10n_cl.company.activities` de Odoo.
+
+Requiere:
 
 - `.sii-private/.siis3.json` en el servidor, fuera de la carpeta pública y con permisos 0600. La clave es de un usuario IAM que solo puede leer `nominas/`:
 

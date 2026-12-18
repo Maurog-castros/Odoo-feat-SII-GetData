@@ -69,6 +69,7 @@ def fetch(config, key, timeout=6):
         with urllib.request.urlopen(signed_request(config, key), timeout=timeout) as response:
             return response.read()
     except urllib.error.HTTPError as exc:
+        exc.close()  # libera la conexión también en errores
         if exc.code == 404:
             return None
         raise
@@ -91,11 +92,18 @@ def shard(config, version, number):
     data = fetch(config, f"{config['prefix']}{version}/{number:03d}.jsonl.gz")
     if data is None:
         raise LookupError(f"Falta el shard {number:03d} de la versión {version}")
-    records = {}
+    records, repeated = {}, set()
     for line in gzip.decompress(data).decode("utf-8").splitlines():
-        if line:
-            item = json.loads(line)
-            records[item["rut"]] = item
+        item = json.loads(line) if line else None
+        rut = item.get("rut") if isinstance(item, dict) else None
+        if not isinstance(rut, str):
+            continue
+        if rut in records or rut in repeated:
+            # Ficha ambigua: no se entrega ninguna de las versiones (SII-05c).
+            repeated.add(rut)
+            records.pop(rut, None)
+            continue
+        records[rut] = item
     _shards[cache_key] = records
     while len(_shards) > SHARD_CACHE:
         _shards.popitem(last=False)
@@ -103,14 +111,18 @@ def shard(config, version, number):
 
 
 def to_response(item, info):
-    activities = item["activities"]
+    # La nómina no identifica el giro principal (SII-06f): solo se informa giro cuando hay
+    # una única actividad. Con varias, Odoo debe pedir la elección al usuario.
+    activities = [{k: v for k, v in a.items() if k != "is_primary"}
+                  for a in sorted(item["activities"], key=lambda a: a["code"])]
     return {
         "mock": False,
         "source": info["source"],
         "data_version": info["version"],
         "rut": item["rut"],
         "business_name": item["business_name"],
-        "business_activity": activities[0]["description"] if activities else None,
+        "business_activity": activities[0]["description"] if len(activities) == 1 else None,
+        "activity_choice_required": len(activities) > 1,
         "dte_email": None,
         "legal_subtype": item["legal_subtype"],
         "start_date": item["start_date"],
@@ -125,4 +137,6 @@ def lookup(rut, config=None):
     config = config or load_config()
     info = manifest(config)
     item = shard(config, info["version"], int(rut.split("-")[0]) % info["shards"]).get(rut)
-    return to_response(item, info) if item else None
+    if not item or item.get("rut") != rut:
+        return None
+    return to_response(item, info)
