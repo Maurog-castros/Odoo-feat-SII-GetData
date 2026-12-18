@@ -1,4 +1,4 @@
-"""Control de acceso para la ruta de demostración. Nunca autoriza datos reales."""
+"""Control de acceso de la API. Cada ruta exige su propio permiso (mock:read, sii:read)."""
 
 import hashlib
 import json
@@ -20,9 +20,9 @@ def identify(cursor, header):
     return cursor.fetchone()
 
 
-def allowed(key):
+def allowed(key, scope="mock:read"):
     return (key["enabled"] and key["environment"] in ("DEV", "TEST")
-            and "mock:read" in json.loads(key["scopes"]))
+            and scope in json.loads(key["scopes"]))
 
 
 def exhausted(cursor, key, now):
@@ -36,13 +36,17 @@ def exhausted(cursor, key, now):
     return counts["daily"] >= key["daily_limit"] or counts["monthly"] >= key["monthly_limit"]
 
 
-def serve(cursor, env, headers, handler):
-    """Usar una conexión exclusiva en autocommit. Serializar por cliente hasta registrar."""
+def serve(cursor, env, headers, handler, scope="mock:read", endpoint=None):
+    """Usar una conexión exclusiva en autocommit. Serializar por cliente hasta registrar.
+
+    Las cuotas se comparten entre rutas: el bloqueo es por cliente, no por ruta.
+    endpoint=None registra con api_log_mock; otra ruta usa api_log_request.
+    """
     start = time.monotonic()
     auth = env.get("HTTP_AUTHORIZATION", "")
     key = identify(cursor, auth)
     lock = None
-    if key and key["valid"] and allowed(key):
+    if key and key["valid"] and allowed(key, scope):
         lock = f"sii_mock_v1_{key['client_id']}"
         cursor.execute("SELECT GET_LOCK(%s, 4) AS acquired", (lock,))
         if cursor.fetchone()["acquired"] != 1:
@@ -57,15 +61,19 @@ def serve(cursor, env, headers, handler):
         if not key or not key["valid"]:
             headers.append(("WWW-Authenticate", "Bearer"))
             result = "401 Unauthorized", {"error": "Acceso denegado"}
-        elif not lock or not allowed(key):
+        elif not lock or not allowed(key, scope):
             result = "403 Forbidden", {"error": "Permiso insuficiente"}
         elif exhausted(cursor, key, stamp):
             result = "429 Too Many Requests", {"error": "Cuota de consultas agotada"}
         else:
             result = handler()
         duration = int((time.monotonic() - start) * 1000)
-        cursor.execute("CALL api_log_mock(%s,%s,%s,%s)",
-                       (key["id"] if key else None, int(result[0][:3]), duration, stamp))
+        key_id, code = key["id"] if key else None, int(result[0][:3])
+        if endpoint is None:
+            cursor.execute("CALL api_log_mock(%s,%s,%s,%s)", (key_id, code, duration, stamp))
+        else:
+            cursor.execute("CALL api_log_request(%s,%s,%s,%s,%s)",
+                           (key_id, endpoint, code, duration, stamp))
         return result
     finally:
         if lock:

@@ -151,9 +151,23 @@ Odoo-feat-SII-GetData/
 
 Dependencias candidatas: Contacts, localización chilena y facturación electrónica chilena cuando corresponda. Confirmar dependencias exactas y compatibilidad antes de desarrollar.
 
-## Fuente de datos: decisión pendiente
+## Fuente de datos: nóminas públicas del SII
 
-No se presupone que exista una API pública oficial del SII que entregue todos los campos requeridos. La fase de descubrimiento debe validar mecanismos oficiales o proveedores autorizados, cobertura, condiciones de uso, autenticación, costos y límites. No se implementará evasión de CAPTCHA ni acceso no autorizado. El módulo deberá funcionar con respuestas parciales.
+No existe una API pública oficial del SII con todos los campos. La fuente base son las [nóminas de personas jurídicas](https://www.sii.cl/sobre_el_sii/nominapersonasjuridicas.html) que el SII publica en descarga libre: razón social, tipo de sociedad, inicio y término de giro, domicilios y sucursales vigentes, y actividades económicas. No incluyen personas naturales ni correo DTE. Se descartó la consulta de situación tributaria de terceros porque usa CAPTCHA.
+
+Flujo de actualización, fuera del servidor:
+
+```powershell
+python scripts/build_nominas.py <carpeta_zips> <salida> --version AAAAMMDD
+python scripts/upload_nominas.py <salida> --bucket sii-contribuyentes-data-368175866353 --profile devops-challenge
+```
+
+`build_nominas.py` genera 1.000 archivos `jsonl.gz` repartidos por `RUT % 1000`. `upload_nominas.py` los sube a S3 privado y publica `manifest.json` al final, que activa la versión.
+
+`POST /api/v1/contribuyentes` con `{"rut": "..."}` lee el manifiesto y un solo archivo desde S3 (`api/nominas.py`, firma SigV4 sin dependencias). Exige el permiso `sii:read`, independiente de `mock:read`. Requiere:
+
+- `.sii-private/.siis3.json` en el servidor con `bucket`, `region`, `prefix` y la clave del usuario IAM `sii-api-reader`, que solo puede leer `nominas/`.
+- La migración `003_api_log_request.sql` y `EXECUTE` sobre `api_log_request` para el usuario web.
 
 ## Seguridad y operación
 

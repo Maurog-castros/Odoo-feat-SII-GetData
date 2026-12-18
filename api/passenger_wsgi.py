@@ -10,10 +10,14 @@ MOCKS = {"99000001-8", "99000005-0", "99000014-K"}
 CONFIG = ROOT.parent / ".sii-private" / ".siimock.json"
 sys.path.insert(0, str(ROOT / "pymysql-1.2.4-py3-none-any.whl"))
 if __package__:
+    from . import nominas
     from .access import serve
 else:
     sys.path.insert(0, str(ROOT))
+    import nominas
     from access import serve
+
+REAL_ROUTE = "/api/v1/contribuyentes"
 
 
 def normalize(value):
@@ -46,7 +50,7 @@ def lookup(cur, rut):
     return {"mock": True, **data}
 
 
-def preview(env, headers):
+def preview(env, headers, real=False):
     config = json.loads(CONFIG.read_text(encoding="utf8"))
     origin = env.get("HTTP_ORIGIN")
     if origin and origin != config["origin"]:
@@ -65,10 +69,12 @@ def preview(env, headers):
                          password=config["password"], database=config["database"],
                          charset="utf8mb4", connect_timeout=4, read_timeout=6,
                          cursorclass=pymysql.cursors.DictCursor) as con, con.cursor() as cur:
+        if real:
+            return serve(cur, env, headers, lambda: query(env, cur, True), "sii:read", REAL_ROUTE)
         return serve(cur, env, headers, lambda: query(env, cur))
 
 
-def query(env, cur):
+def query(env, cur, real=False):
     try:
         length = int(env.get("CONTENT_LENGTH") or 0)
         if not 0 < length <= 256:
@@ -79,6 +85,15 @@ def query(env, cur):
         rut = None
     if not rut:
         return "400 Bad Request", {"error": "RUT inválido"}
+    if real:
+        try:
+            data = nominas.lookup(rut)
+        except Exception as exc:
+            print("Nominas lookup:", type(exc).__name__, file=sys.stderr)
+            return "503 Service Unavailable", {"error": "Fuente tributaria no disponible"}
+        if not data:
+            return "404 Not Found", {"error": "Sin ficha en la nómina del SII"}
+        return "200 OK", data
     data = lookup(cur, rut) if rut in MOCKS else None
     if not data:
         return "404 Not Found", {"error": "Sin ficha de prueba"}
@@ -106,12 +121,14 @@ def application(environ, start_response):
             return [b"Panel no disponible"]
     headers = [("Content-Type", "application/json; charset=utf-8"),
                ("Cache-Control", "no-store")]
-    if path == "/api/v1/mock/contribuyentes":
+    if path in ("/api/v1/mock/contribuyentes", REAL_ROUTE):
+        real = path == REAL_ROUTE
         try:
-            status, data = preview(environ, headers)
+            status, data = preview(environ, headers, real)
         except Exception as exc:
-            print("Mock lookup:", type(exc).__name__, file=sys.stderr)
-            status, data = "503 Service Unavailable", {"error": "Consulta de prueba no disponible"}
+            print("Lookup:", type(exc).__name__, file=sys.stderr)
+            status, data = "503 Service Unavailable", {
+                "error": "Consulta no disponible" if real else "Consulta de prueba no disponible"}
     elif path not in ("/", "/api/v1/health"):
         status, data = "404 Not Found", {"error": "Ruta no encontrada"}
     elif method not in ("GET", "HEAD"):

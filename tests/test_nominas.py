@@ -1,0 +1,184 @@
+import contextlib
+import datetime
+import gzip
+import io
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+from api import access, nominas
+from api import passenger_wsgi as api
+from scripts import build_nominas
+
+NAMES = ("RUT\tDV\tCOD_SUBTIPO\tRAZON_SOCIAL\tFECHA_INICIO_VIG\tFECHA_TG_VIG\n"
+         "97004000\t5\t218\tBANCO DE PRUEBA\t01-01-1993\t\n"
+         "76000001\tk\t223\tCERRADA SPA\t02-03-2015\t30-06-2020\n")
+ADDRESS_HEADER = ("RUT\tDV\tVIGENCIA\tFECHA\tTIPO_DIRECCION\tCALLE\tNUMERO\tBLOQUE\t"
+                  "DEPARTAMENTO\tVILLA_POBLACION\tCIUDAD\tCOMUNA\tREGION\n")
+DOMICILE = ADDRESS_HEADER + (
+    "97004000\t5\tN\t2010-01-01\tDOMICILIO\tVIEJA\t1\t\t\t\tSANTIAGO\tSANTIAGO\tXIII REGION METROPOLITANA\n"
+    "97004000\t5\tS\t2024-05-29\tDOMICILIO\tAHUMADA\t251\t\t\t\tSANTIAGO\tSANTIAGO\tXIII REGION METROPOLITANA\n")
+BRANCH = ADDRESS_HEADER + (
+    "97004000\t5\tS\t2016-09-13\tSUCURSAL\t12 NORTE\t785\t\t\t\tVINA DEL MAR\tVINA DEL MAR\tV REGION VALPARAISO\n"
+    "97004000\t5\tS\t2016-09-13\tSUCURSAL\t12 NORTE\t785\t\t\t\tVINA DEL MAR\tVINA DEL MAR\tV REGION VALPARAISO\n")
+ACTIVITIES = ("RUT\tDV\tCODIGO ACTIVIDAD\tDESC. ACTIVIDAD ECONOMICA\tFECHA\tAFECTA A IVA\tCATEGORIA TRIBUTARIA\n"
+              "97004000\t5\t641990\tOTROS TIPOS DE INTERMEDIACION MONETARIA\t06-02-2008\tS\t1\n"
+              "97004000\t5\t641910\tACTIVIDADES BANCARIAS\t01-01-1993\tS\t1\n")
+
+
+def write_zips(folder):
+    for name, members in {"PUB_NOMBRES_PJ.zip": {"PUB_NOMBRES_PJ.txt": NAMES},
+                          "PUB_NOM_DIRECCIONES.zip": {"PUB_NOM_DOMICILIO.txt": DOMICILE,
+                                                      "PUB_NOM_SUCURSAL.txt": BRANCH},
+                          "PUB_NOM_ACTECOS.zip": {"PUB_NOM_ACTECOS.txt": ACTIVITIES}}.items():
+        with zipfile.ZipFile(Path(folder, name), "w") as archive:
+            for member, text in members.items():
+                archive.writestr(member, text.encode("utf-8"))
+
+
+class BuildTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        write_zips(self.tmp.name)
+        self.out = Path(self.tmp.name, "out")
+        with contextlib.redirect_stdout(io.StringIO()):
+            build_nominas.main([self.tmp.name, str(self.out), "--version", "20261125"])
+
+    def read_shard(self, number):
+        data = Path(self.out, "20261125", f"{number:03d}.jsonl.gz").read_bytes()
+        return [json.loads(line) for line in gzip.decompress(data).decode().splitlines() if line]
+
+    def test_shards_and_manifest(self):
+        manifest = json.loads(Path(self.out, "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual((manifest["version"], manifest["shards"], manifest["taxpayers"]),
+                         ("20261125", 1000, 2))
+        self.assertEqual(len(list(Path(self.out, "20261125").iterdir())), 1000)
+        closed = self.read_shard(76000001 % 1000)[0]
+        self.assertEqual((closed["rut"], closed["ended_date"]), ("76000001-K", "2020-06-30"))
+
+    def test_record(self):
+        bank = self.read_shard(97004000 % 1000)[0]
+        self.assertEqual(bank["rut"], "97004000-5")
+        self.assertEqual(bank["start_date"], "1993-01-01")
+        self.assertEqual([a["full_address"] for a in bank["addresses"]], ["AHUMADA 251", "12 NORTE 785"])
+        self.assertEqual([a["is_primary"] for a in bank["addresses"]], [True, False])
+        self.assertEqual(bank["addresses"][1]["commune"], "Vina Del Mar")
+        self.assertEqual([a["code"] for a in bank["activities"]], ["641910", "641990"])
+        self.assertTrue(bank["activities"][0]["is_primary"])
+
+    def test_lookup_reads_manifest_and_shard(self):
+        root = self.out
+
+        def fake_fetch(config, key, timeout=6):
+            path = Path(root, key.removeprefix(config["prefix"]))
+            return path.read_bytes() if path.exists() else None
+
+        nominas._manifest.update(at=0.0, data=None)
+        nominas._shards.clear()
+        config = {"prefix": "nominas/"}
+        with patch.object(nominas, "fetch", side_effect=fake_fetch) as fetch:
+            data = nominas.lookup("97004000-5", config)
+            self.assertIsNone(nominas.lookup("97004001-3", config))
+            self.assertEqual(nominas.lookup("97004000-5", config)["rut"], "97004000-5")
+        self.assertEqual(fetch.call_count, 3)  # manifiesto + 2 shards; el tercero sale de caché
+        self.assertFalse(data["mock"])
+        self.assertEqual(data["business_name"], "BANCO DE PRUEBA")
+        self.assertEqual(data["business_activity"], "ACTIVIDADES BANCARIAS")
+        self.assertEqual((data["source"], data["data_version"]), ("SII_NOMINAS_PJ", "20261125"))
+
+
+class SignatureTests(unittest.TestCase):
+    CONFIG = {"bucket": "examplebucket", "region": "us-east-1", "prefix": "nominas/",
+              "access_key_id": "AKIAIOSFODNN7EXAMPLE",
+              "secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}
+    NOW = datetime.datetime(2013, 5, 24, tzinfo=datetime.timezone.utc)
+
+    def test_shape(self):
+        request = nominas.signed_request(self.CONFIG, "nominas/20261125/004.jsonl.gz", self.NOW)
+        self.assertEqual(request.full_url,
+                         "https://examplebucket.s3.us-east-1.amazonaws.com/nominas/20261125/004.jsonl.gz")
+        auth = request.get_header("Authorization")
+        self.assertTrue(auth.startswith("AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/"
+                                        "20130524/us-east-1/s3/aws4_request, "
+                                        "SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature="))
+
+    def test_matches_botocore(self):
+        try:
+            from botocore.auth import SigV4Auth
+            from botocore.awsrequest import AWSRequest
+            from botocore.credentials import Credentials
+        except ImportError:
+            self.skipTest("botocore no instalado")
+        request = nominas.signed_request(self.CONFIG, "nominas/manifest.json", self.NOW)
+        reference = AWSRequest(method="GET", url=request.full_url, headers={
+            "x-amz-content-sha256": nominas.EMPTY_SHA256})
+        signer = SigV4Auth(Credentials(self.CONFIG["access_key_id"],
+                                       self.CONFIG["secret_access_key"]), "s3", "us-east-1")
+        with patch("botocore.auth.get_current_datetime", return_value=self.NOW.replace(tzinfo=None)):
+            signer.add_auth(reference)
+        self.assertEqual(request.get_header("Authorization"), reference.headers["Authorization"])
+
+
+class RouteTests(unittest.TestCase):
+    def test_scopes_are_independent(self):
+        key = {"enabled": 1, "environment": "DEV", "scopes": json.dumps(["mock:read"])}
+        self.assertTrue(access.allowed(key))
+        self.assertFalse(access.allowed(key, "sii:read"))
+        self.assertTrue(access.allowed(key | {"scopes": json.dumps(["sii:read"])}, "sii:read"))
+
+    def request(self, rut):
+        body = json.dumps({"rut": rut}).encode()
+        env = {"PATH_INFO": api.REAL_ROUTE, "REQUEST_METHOD": "POST",
+               "CONTENT_LENGTH": str(len(body)), "wsgi.input": io.BytesIO(body)}
+        return api.query(env, None, True)
+
+    @patch.object(api.nominas, "lookup")
+    def test_real_lookup(self, lookup):
+        self.assertEqual(self.request("97004000-1")[0][:3], "400")
+        lookup.assert_not_called()
+        lookup.return_value = None
+        self.assertEqual(self.request("97.004.000-5")[0][:3], "404")
+        self.assertEqual(lookup.call_args.args[0], "97004000-5")
+        lookup.return_value = {"mock": False, "rut": "97004000-5"}
+        self.assertEqual(self.request("97004000-5")[0][:3], "200")
+        lookup.side_effect = OSError
+        self.assertEqual(self.request("97004000-5")[0][:3], "503")
+
+    def test_logs_with_route(self):
+        class Cursor:
+            def __init__(self):
+                self.calls = []
+
+            def execute(self, sql, args=()):
+                self.calls.append((sql, args))
+
+            def fetchone(self):
+                sql = self.calls[-1][0]
+                if "GET_LOCK" in sql:
+                    return {"acquired": 1}
+                if "UTC_TIMESTAMP(6)" in sql:
+                    return {"stamp": datetime.datetime(2026, 12, 18)}
+                if "COUNT(*)" in sql:
+                    return {"daily": 0, "monthly": 0}
+                return None
+
+        key = {"id": 7, "client_id": 3, "scopes": '["sii:read"]', "enabled": 1,
+               "environment": "DEV", "daily_limit": 10, "monthly_limit": 10, "valid": 1}
+        cursor = Cursor()
+        with patch.object(access, "identify", return_value=key):
+            status, _ = access.serve(cursor, {}, [], lambda: ("200 OK", {}), "sii:read", api.REAL_ROUTE)
+        self.assertEqual(status, "200 OK")
+        call = [c for c in cursor.calls if c[0].startswith("CALL")][0]
+        self.assertEqual(call[0], "CALL api_log_request(%s,%s,%s,%s,%s)")
+        self.assertEqual(call[1][:3], (7, api.REAL_ROUTE, 200))
+        with patch.object(access, "identify", return_value=key | {"scopes": '["mock:read"]'}):
+            status, _ = access.serve(Cursor(), {}, [], None, "sii:read", api.REAL_ROUTE)
+        self.assertEqual(status[:3], "403")
+
+
+if __name__ == "__main__":
+    unittest.main()
