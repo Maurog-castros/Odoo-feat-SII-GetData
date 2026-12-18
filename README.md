@@ -28,6 +28,14 @@ Las respuestas 200 y 404 de consultas autorizadas consumen cuota por cliente, co
 
 Los estados 401, 403 y 429 indican credencial inválida, permiso insuficiente o cuota agotada. Se auditan las solicitudes de consulta que llegan al control de acceso. Quedan fuera las comprobaciones de salud, las solicitudes previas CORS, los rechazos anteriores a la autenticación y las interrupciones de la base. El registro de acceso omite RUT, claves completas y cuerpos de solicitud y respuesta.
 
+## Panel privado
+
+Abrir [el panel del hosting](https://getcontribuyentes.maurocastro.cl/admin) con la clave administrativa de producción. La copia local se identifica como `SII_ADMIN_HOSTING_KEY`. La clave del panel local y las credenciales de consumo de la API no sirven para acceder al hosting.
+
+Con Python, python-dotenv y mysql-connector-python instalados, ejecutar `python -m scripts.admin_local` desde la raíz en Windows. Abrir [el panel local](http://127.0.0.1:8787/admin). El primer arranque genera `SII_ADMIN_KEY` en el archivo local `.env`. No compartir ese archivo. El panel lee métricas en una transacción de solo lectura y guarda las sesiones en el perfil local. Expiran a los 30 minutos.
+
+El acceso de hosting permanece deshabilitado sin el archivo privado `~/.sii-private/admin.sha256`. Usar una clave aleatoria independiente en el servidor y verificar HTTPS, SQLite y el cierre de sesión antes de habilitar la administración. La vista actual permite consultar aplicaciones y cuotas. La edición y la emisión de claves quedan pendientes.
+
 ## Despliegue de la API
 
 Cada push a `main` ejecuta `.github/workflows/deploy.yml`. También se puede ejecutar manualmente desde Actions en esa rama. El proceso prueba la aplicación con Python 3.11, publica por FTPS los archivos versionados de `api/` admitidos por `scripts/deploy.py` y actualiza `tmp/restart.txt` para reiniciar Passenger.

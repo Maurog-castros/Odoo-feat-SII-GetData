@@ -92,6 +92,18 @@ REVISION = _revision_file.read_text(encoding="ascii").strip() if _revision_file.
 def application(environ, start_response):
     path = environ.get("PATH_INFO", "/")
     method = environ["REQUEST_METHOD"]
+    if path == "/admin" or path.startswith("/admin/"):
+        try:
+            if __package__:
+                from .admin import panel
+            else:
+                from admin import panel
+            return panel(environ, start_response)
+        except Exception as exc:
+            print("Admin:", type(exc).__name__, file=sys.stderr)
+            start_response("503 Service Unavailable", [("Cache-Control", "no-store"),
+                                                       ("Content-Type", "text/plain")])
+            return [b"Panel no disponible"]
     headers = [("Content-Type", "application/json; charset=utf-8"),
                ("Cache-Control", "no-store")]
     if path == "/api/v1/mock/contribuyentes":
