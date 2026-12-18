@@ -1,6 +1,5 @@
 """Validación e indexación privada del CSV de intercambio de una empresa autorizada."""
 import argparse
-import csv
 import json
 import os
 import re
@@ -30,27 +29,53 @@ def valid_email(value):
             and re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", host))
 
 
+EMAIL_HEADERS = {"mail de contacto", "correo de intercambio", "mail intercambio",
+                 "correo dte", "mail de intercambio"}
+RECORD_START = re.compile(r"[\d.]{1,12}-[\dkK];")
+
+
+def records(stream, counts):
+    """Separa registros de ce_empresas_dwnld (2026-12-17).
+
+    El SII no entrecomilla la razón social, que puede contener ';' o saltos de línea.
+    Las columnas se toman desde los extremos: RUT al inicio y, al final, resolución,
+    fecha, correo y URL (opcional en el formato antiguo sin encabezado).
+    """
+    tail, buffer, first = 3, "", True
+    for line in stream:
+        line = line.rstrip("\r\n")
+        if not line.strip():
+            continue
+        if first:
+            first = False
+            head = line.split(";")
+            if head[0].strip().lower().replace(".", "") == "rut":
+                head = [v.strip().casefold() for v in head]
+                if head[-1] == "":
+                    head.pop()
+                if len(head) not in (5, 6) or head[4] not in EMAIL_HEADERS:
+                    raise ValueError("Confirmar la columna de intercambio del CSV")
+                tail = len(head) - 2
+                continue
+        if buffer and RECORD_START.match(line):
+            counts["malformed"] += 1
+            buffer = ""
+        buffer = buffer + line if buffer else line
+        fields = buffer.split(";")
+        if tail == 3 and len(fields) > 4 and not fields[-1].strip():
+            fields.pop()
+        if len(fields) < tail + 2:
+            continue
+        buffer = ""
+        yield [v.strip() for v in (fields[0], ";".join(fields[1:-tail]), *fields[-tail:])]
+    if buffer:
+        counts["malformed"] += 1
+
+
 def process(stream, db):
-    # Formato provisional observado en ce_empresas_dwnld. No inferir otra columna de correo.
-    reader = csv.reader(stream, delimiter=";", strict=True)
     counts = Counter()
     db.execute("CREATE TABLE contacts (rut TEXT PRIMARY KEY, dte_email TEXT) WITHOUT ROWID")
-    first = True
-    for row in reader:
-        if not row:
-            continue
-        row = [v.strip() for v in row]
-        if len(row) == 6 and not row[-1]:
-            row.pop()
-        if len(row) != 5:
-            raise ValueError(f"Cantidad de columnas inesperada en línea {reader.line_num}")
-        if first and row[0].lower().replace(".", "") == "rut":
-            if row[4].casefold() not in {"mail de contacto", "correo de intercambio",
-                                        "mail intercambio", "correo dte", "mail de intercambio"}:
-                raise ValueError("Confirmar la columna de intercambio del CSV")
-            first = False
-            continue
-        first = False
+    for row in records(stream, counts):
         counts["rows"] += 1
         key = rut(row[0])
         if not key:
@@ -132,7 +157,7 @@ if __name__ == "__main__":
                        company=args.company, cutoff=args.cutoff)
     except UnicodeDecodeError:
         parser.error("Codificación incorrecta. Revisar --encoding")
-    except (ValueError, csv.Error) as exc:
+    except ValueError as exc:
         parser.error(str(exc))
     print(json.dumps(report))
     sys.exit(0 if report["accepted"] else 1)

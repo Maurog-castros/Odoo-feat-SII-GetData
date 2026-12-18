@@ -8,3 +8,5 @@ ce_empresas_dwnld*.csv
 *.dte.sqlite*
 *.pfx
 *.p12
+cert/
+private/

@@ -42,6 +42,17 @@ class DirectoryTest(unittest.TestCase):
             build(self.csv, folder=self.folder, company=OWNER, cutoff=DAY+timedelta(days=1))
         self.assertEqual(lookup(self.folder, OWNER, "76997485-7", min_date=DAY), "Dte@example.org")
 
+    def test_sii_format_2026(self):
+        # Encabezado real con URL, razón social con ';' sin comillas y registro partido en dos líneas.
+        self.csv.write_text("RUT;RAZON SOCIAL;NUMERO RESOLUCION;FECHA RESOLUCION;MAIL INTERCAMBIO;URL\n"
+                            "76106153-4;INDIO MUERTO SPA; IM SPA;86;01-09-2005 ;Dte@sii.cl;www.x.cl\n"
+                            "79849720-0;CONFECCIONES TEXTILES EN LIQUIDACIÓN\n"
+                            ";99;21-10-2014 ;otro@example.org;\n\r\n"
+                            "77309198-6;SIN CORREO;99;21-10-2014 ;;\n"
+                            "76999999-0;CORTADO\n", encoding="cp1252")
+        self.assertEqual(build(self.csv, encoding="cp1252"),
+                         dict(rows=3, missing_email=1, conflicts=0, accepted=2, malformed=1))
+
     def test_header_and_duplicates(self):
         self.csv.write_text("RUT;Nombre;Res;Fecha;Mail de contacto;\n"+ROW*2, encoding="utf-8-sig")
         self.assertEqual(build(self.csv)["accepted"], 1)

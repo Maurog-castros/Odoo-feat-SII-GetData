@@ -187,12 +187,14 @@ Requiere:
 
 Con una empresa autorizada, abrir [Consulta entre Contribuyentes Autorizados](https://palena.sii.cl/autorizados.html).
 Confirmar que la sesión permite descargar el padrón y que las condiciones de uso permiten procesarlo.
-Mantener el archivo fuera del repositorio. El formato provisional sigue el ejemplo de
-[RuralDTE](https://github.com/happier-milo/ruraldte-engine/blob/main/engine/sii-padron.test.ts).
-Verificar que las columnas corresponden a RUT, razón social, resolución, fecha y casilla de intercambio,
-separadas por punto y coma. Si hay diferencias, adaptar el lector antes de importar.
+La descarga (`ce_empresas_dwnld`) exige autenticación con certificado digital de una persona registrada como usuario autorizado de una empresa emisora de DTE.
+Mantener el archivo fuera del repositorio. Las carpetas `cert/` y `private/` están en `.gitignore`.
 
-1. Ejecutar `python scripts/padron_dte.py ARCHIVO.csv`. Solo imprime conteos y no guarda contactos. Para archivos Windows usar `--encoding cp1252`.
+Formato verificado con el archivo del 2026-12-17 (154 MB, ~1,78 millones de filas, ISO-8859-1): `RUT;RAZON SOCIAL;NUMERO RESOLUCION;FECHA RESOLUCION;MAIL INTERCAMBIO;URL`.
+El SII no pone comillas a la razón social. Por eso puede traer `;` y saltos de línea. El lector toma el RUT de la primera columna, las demás desde la derecha, y une los registros partidos.
+Cerca del 91 % de las casillas corresponden a `FacturacionMIPYME@sii.cl`, la casilla del sistema gratuito del SII.
+
+1. Ejecutar `python scripts/padron_dte.py ARCHIVO.csv --encoding cp1252`. Solo imprime conteos y no guarda contactos.
 2. Revisar los conteos y cotejar algunas casillas con la consulta individual autorizada. Un mismo RUT con dos direcciones distintas queda excluido.
 3. Para indexar, agregar `--folder DIRECTORIO_PRIVADO --company RUT_EMPRESA --cutoff AAAA-MM-DD`. Usar la fecha del padrón y una carpeta con acceso restringido. SQLite guarda los correos sin cifrado propio. Una fecha igual o anterior se rechaza.
 
