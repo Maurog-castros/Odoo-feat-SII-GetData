@@ -2,6 +2,7 @@
 
 Uso:
   python scripts/sii_cert.py download DIRECTORIO_PRIVADO
+  python scripts/sii_cert.py sync DIRECTORIO_PRIVADO --company RUT_EMPRESA
   python scripts/sii_cert.py lookup RUT [RUT ...]
 
 Lee SII_CERT_PATH y SII_CERT_PASS desde el entorno o desde .env. El titular del certificado
@@ -11,6 +12,7 @@ clave privada cifrada y se elimina al terminar. No se imprime ningún correo com
 import argparse
 import contextlib
 import html
+import json
 import os
 import re
 import ssl
@@ -142,6 +144,28 @@ def lookup(http, taxpayer):
     return emails[0] if emails else None
 
 
+def sync(csv_path, folder, company):
+    """Indexa el CSV descargado para la empresa y conserva solo el CSV más reciente.
+
+    Devuelve los conteos del padrón o None si el índice ya tiene esa fecha o una posterior.
+    """
+    from scripts.padron_dte import build
+
+    stamp = re.search(r"_(\d{4})(\d{2})(\d{2})\.csv$", csv_path.name)
+    cutoff = date(*map(int, stamp.groups()))
+    try:
+        counts = build(csv_path, encoding="cp1252", folder=Path(folder) / "index",
+                       company=company, cutoff=cutoff)
+    except ValueError as exc:
+        if "fecha igual o posterior" not in str(exc):
+            raise
+        counts = None
+    for old in csv_path.parent.glob("ce_empresas_dwnld_*.csv"):
+        if old.name < csv_path.name:
+            old.unlink()
+    return counts
+
+
 def mask(email):
     local, _, domain = (email or "").partition("@")
     return local[:2] + "***@" + domain if domain else "-"
@@ -153,16 +177,26 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("download").add_argument("folder", type=Path)
     sub.add_parser("lookup").add_argument("ruts", nargs="+")
+    sync_cmd = sub.add_parser("sync", help="Descarga e indexa el padrón. Pensado para una ejecución diaria")
+    sync_cmd.add_argument("folder", type=Path)
+    sync_cmd.add_argument("--company", required=True)
     args = parser.parse_args()
     env = load_env()
     if not env.get("SII_CERT_PATH") or not env.get("SII_CERT_PASS"):
         parser.error("Definir SII_CERT_PATH y SII_CERT_PASS")
+    cert = Path(env["SII_CERT_PATH"])
+    env["SII_CERT_PATH"] = str(cert if cert.is_absolute() else ROOT / cert)
     # El SII responde a veces 500 o una página sin CSV. Reintentar con pausa, sin insistir.
     for attempt in range(1, ATTEMPTS + 1):
         try:
             with session(env["SII_CERT_PATH"], env["SII_CERT_PASS"]) as http:
                 if args.command == "download":
                     print(download(http, args.folder))
+                elif args.command == "sync":
+                    target = download(http, args.folder)
+                    counts = sync(target, args.folder, args.company)
+                    print(date.today().isoformat(), target.name,
+                          json.dumps(counts) if counts else "sin cambios: índice al día")
                 else:
                     for value in args.ruts:
                         print(normalize(value), mask(lookup(http, value)))

@@ -38,6 +38,17 @@ class DownloadTest(unittest.TestCase):
             sii_cert.download(http, self.folder)
         self.assertEqual(list(self.folder.iterdir()), [])
 
+    def test_sync_indexes_once_and_keeps_latest_csv(self):
+        rows = ("RUT;RAZON SOCIAL;NUMERO RESOLUCION;FECHA RESOLUCION;MAIL INTERCAMBIO;URL\n"
+                "76997485-7;EMPRESA;80;22-08-2014 ;dte@example.org;\n")
+        for name in ("ce_empresas_dwnld_20261216.csv", "ce_empresas_dwnld_20261217.csv"):
+            (self.folder / name).write_text(rows, encoding="cp1252")
+        latest = self.folder / "ce_empresas_dwnld_20261217.csv"
+        self.assertEqual(sii_cert.sync(latest, self.folder, "97004000-5")["accepted"], 1)
+        self.assertIsNone(sii_cert.sync(latest, self.folder, "97004000-5"))
+        self.assertEqual(sorted(p.name for p in self.folder.glob("*.csv")), [latest.name])
+        self.assertTrue((self.folder / "index" / "97004000-5.dte.sqlite").is_file())
+
     def test_mask(self):
         self.assertEqual(sii_cert.mask("dte@example.org"), "dt***@example.org")
         self.assertEqual(sii_cert.mask(None), "-")

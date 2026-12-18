@@ -199,6 +199,11 @@ Cerca del 91 % de las casillas corresponden a `FacturacionMIPYME@sii.cl`, la cas
 2. Revisar los conteos y cotejar algunas casillas con la consulta individual autorizada. Un mismo RUT con dos direcciones distintas queda excluido.
 3. Para indexar, agregar `--folder DIRECTORIO_PRIVADO --company RUT_EMPRESA --cutoff AAAA-MM-DD`. Usar la fecha del padrón y una carpeta con acceso restringido. SQLite guarda los correos sin cifrado propio. Una fecha igual o anterior se rechaza.
 
+**Actualización diaria** (uso del padrón aprobado el 2026-12-18): `python scripts/sii_cert.py sync DIRECTORIO_PRIVADO --company RUT_EMPRESA` descarga el padrón y crea el índice en `DIRECTORIO_PRIVADO/index`.
+Si ya está indexada esa fecha, termina sin cambios con código 0. Solo conserva el CSV más reciente.
+En el equipo de desarrollo la tarea de Windows «SII Padron DTE diario» lo ejecuta a las 07:00, y también al encender el equipo si esa hora pasó. El registro queda en `C:\DEV\sii-private\sync.log`.
+La tarea debe permitir el inicio con batería porque Windows la deja en cola por defecto.
+
 El índice es local y se separa por empresa. No se incorpora a S3 ni se publica en la API compartida.
 Antes de conectarlo a Odoo, vincular la empresa con la credencial del servidor, acordar vigencia y limitar el acceso al campo de intercambio.
 
