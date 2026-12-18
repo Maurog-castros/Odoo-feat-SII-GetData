@@ -4,3 +4,7 @@
 __pycache__/
 *.py[cod]
 .venv/
+ce_empresas_dwnld*.csv
+*.dte.sqlite*
+*.pfx
+*.p12

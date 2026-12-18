@@ -183,6 +183,22 @@ Requiere:
   Si S3 falla, la API responde 503 y el registro del servidor muestra solo el tipo de error, sin URL firmada ni clave.
 - La migración `003_api_log_request.sql` y `EXECUTE` sobre `api_log_request` para el usuario web.
 
+### Correo DTE · piloto de importación privada
+
+Con una empresa autorizada, abrir [Consulta entre Contribuyentes Autorizados](https://palena.sii.cl/autorizados.html).
+Confirmar que la sesión permite descargar el padrón y que las condiciones de uso permiten procesarlo.
+Mantener el archivo fuera del repositorio. El formato provisional sigue el ejemplo de
+[RuralDTE](https://github.com/happier-milo/ruraldte-engine/blob/main/engine/sii-padron.test.ts).
+Verificar que las columnas corresponden a RUT, razón social, resolución, fecha y casilla de intercambio,
+separadas por punto y coma. Si hay diferencias, adaptar el lector antes de importar.
+
+1. Ejecutar `python scripts/padron_dte.py ARCHIVO.csv`. Solo imprime conteos y no guarda contactos. Para archivos Windows usar `--encoding cp1252`.
+2. Revisar los conteos y cotejar algunas casillas con la consulta individual autorizada. Un mismo RUT con dos direcciones distintas queda excluido.
+3. Para indexar, agregar `--folder DIRECTORIO_PRIVADO --company RUT_EMPRESA --cutoff AAAA-MM-DD`. Usar la fecha del padrón y una carpeta con acceso restringido. SQLite guarda los correos sin cifrado propio. Una fecha igual o anterior se rechaza.
+
+El índice es local y se separa por empresa. No se incorpora a S3 ni se publica en la API compartida.
+Antes de conectarlo a Odoo, vincular la empresa con la credencial del servidor, acordar vigencia y limitar el acceso al campo de intercambio.
+
 ### Verificación del lote privado
 
 Ejecutar `python scripts/verify_nominas.py --profile PERFIL --bucket BUCKET` con boto3 y permisos de lectura y listado.
