@@ -213,8 +213,18 @@ Cerca del 91 % de las casillas corresponden a `FacturacionMIPYME@sii.cl`, la cas
 
 **ActualizaciÃ³n diaria** (uso del padrÃ³n aprobado el 2026-12-18): `python scripts/sii_cert.py sync DIRECTORIO_PRIVADO --company RUT_EMPRESA` descarga el padrÃ³n y crea el Ã­ndice en `DIRECTORIO_PRIVADO/index`.
 Si ya estÃ¡ indexada esa fecha, termina sin cambios con cÃ³digo 0. Solo conserva el CSV mÃ¡s reciente.
-En el equipo de desarrollo la tarea de Windows Â«SII Padron DTE diarioÂ» lo ejecuta a las 07:00, y tambiÃ©n al encender el equipo si esa hora pasÃ³. El registro queda en `C:\DEV\sii-private\sync.log`.
-La tarea debe permitir el inicio con baterÃ­a porque Windows la deja en cola por defecto.
+Desde el 22-12-2026 el hosting es el único encargado de la actualización diaria.
+El proceso de `~/sii_dte_app` usa Python 3.13 y el certificado privado del servidor.
+Revisar `~/sii-private/sync.log` después de las 07:00 de Chile y comparar la fecha del CSV
+con `cutoff` en la consulta autenticada a `/sii-dte/`. Verificar que `/sii-api/api/v1/contribuyentes`
+devuelve el mismo correo para una empresa de prueba autorizada. No registrar correos ni claves.
+
+La tarea de Windows «SII Padron DTE diario» está deshabilitada. El 22-12 el servidor procesó
+el corte del 21 a las 07:00 y la tarea local lo reemplazó por el del 19. Se restauró el del 21.
+Para volver temporalmente a Windows, pausar primero el cron en cPanel, comprobar que la descarga
+local sea vigente y que su corte no sea anterior al publicado. Solo entonces ejecutar
+`Enable-ScheduledTask -TaskName 'SII Padron DTE diario'` y comprobar
+`C:\DEV\sii-private\sync.log` y ambas API. Evitar dos publicadores simultáneos.
 
 Con `SII_PUBLISH_DTE=1` en el entorno local del sincronizador, el comando sync tambiÃ©n
 publica el Ã­ndice de la empresa configurada por FTPS en el directorio privado de la API.
