@@ -171,12 +171,12 @@ Flujo de actualización, fuera del servidor:
 
 ```powershell
 python scripts/build_nominas.py <carpeta_zips> <salida> --version AAAAMMDD
-python scripts/upload_nominas.py <salida> --bucket <bucket> --profile <perfil_aws>
+python -m scripts.package_nominas <salida> <archivo_privado.zip>
 ```
 
-`build_nominas.py` genera 1.000 archivos `jsonl.gz` repartidos por `RUT % 1000`. `upload_nominas.py` los sube a S3 privado, guarda una copia del manifiesto en la carpeta de la versión y publica `manifest.json` al final, que activa la versión. Para revertir, se copia el manifiesto de la versión anterior sobre `nominas/manifest.json`; la API lo toma en hasta 10 minutos.
+El empaquetador valida las 1.000 particiones gzip y las guarda sin recomprimir. La API lee el manifiesto y la partición del RUT desde el mismo ZIP. El endpoint `POST /api/v1/contribuyentes` requiere `sii:read` y funciona sin S3.
 
-`POST /api/v1/contribuyentes` con `{"rut": "..."}` lee el manifiesto y un solo archivo desde S3 (`api/nominas.py`, firma SigV4 sin dependencias). Exige el permiso `sii:read`, independiente de `mock:read`.
+Publicar por FTPS fuera del horario del cron DTE, con espacio para ambas versiones. Guardar una copia privada verificada del ZIP anterior fuera del hosting. Subir a `~/.sii-private/nominas.zip.part` con permisos 0600, descargar de vuelta para comparar SHA-256 y renombrar a `nominas.zip` en el mismo directorio. Verificar la versión y las fichas de prueba. Para revertir, repetir con el ZIP anterior. No versionar padrones ni credenciales.
 
 Reglas de la respuesta:
 
@@ -185,14 +185,7 @@ Reglas de la respuesta:
 
 Requiere:
 
-- `.sii-private/.siis3.json` en el servidor, fuera de la carpeta pública y con permisos 0600. La clave es de un usuario IAM que solo puede leer `nominas/`:
-
-  ```json
-  {"bucket": "<bucket>", "region": "<region>", "prefix": "nominas/",
-   "access_key_id": "<clave_del_lector>", "secret_access_key": "<secreto_del_lector>"}
-  ```
-
-  Si S3 falla, la API responde 503 y el registro del servidor muestra solo el tipo de error, sin URL firmada ni clave.
+- `~/.sii-private/nominas.zip` legible por el proceso de la API. Si falta el archivo o una partición sin caché, la consulta devuelve 503 sin recurrir a AWS.
 - La migración `003_api_log_request.sql` y `EXECUTE` sobre `api_log_request` para el usuario web.
 
 ### Correo DTE · piloto de importación privada
@@ -213,18 +206,18 @@ Cerca del 91 % de las casillas corresponden a `FacturacionMIPYME@sii.cl`, la cas
 
 **Actualización diaria** (uso del padrón aprobado el 2026-12-18): `python scripts/sii_cert.py sync DIRECTORIO_PRIVADO --company RUT_EMPRESA` descarga el padrón y crea el índice en `DIRECTORIO_PRIVADO/index`.
 Si ya está indexada esa fecha, termina sin cambios con código 0. Solo conserva el CSV más reciente.
-Desde el 22-12-2026 el hosting es el �nico encargado de la actualizaci�n diaria.
+Desde el 22-12-2026 el hosting es el único encargado de la actualización diaria.
 El proceso de `~/sii_dte_app` usa Python 3.13 y el certificado privado del servidor.
-Revisar `~/sii-private/sync.log` despu�s de las 07:00 de Chile y comparar la fecha del CSV
+Revisar `~/sii-private/sync.log` después de las 07:00 de Chile y comparar la fecha del CSV
 con `cutoff` en la consulta autenticada a `/sii-dte/`. Verificar que `/sii-api/api/v1/contribuyentes`
 devuelve el mismo correo para una empresa de prueba autorizada. No registrar correos ni claves.
 
-La tarea de Windows �SII Padron DTE diario� est� deshabilitada. El 22-12 el servidor proces�
-el corte del 21 a las 07:00 y la tarea local lo reemplaz� por el del 19. Se restaur� el del 21.
+La tarea de Windows «SII Padron DTE diario» está deshabilitada. El 22-12 el servidor procesó
+el corte del 21 a las 07:00 y la tarea local lo reemplazó por el del 19. Se restauró el del 21.
 Para volver temporalmente a Windows, pausar primero el cron en cPanel, comprobar que la descarga
 local sea vigente y que su corte no sea anterior al publicado. Solo entonces ejecutar
 `Enable-ScheduledTask -TaskName 'SII Padron DTE diario'` y comprobar
-`C:\DEV\sii-private\sync.log` y ambas API. Evitar dos publicadores simult�neos.
+`C:\DEV\sii-private\sync.log` y ambas API. Evitar dos publicadores simultáneos.
 
 Con `SII_PUBLISH_DTE=1` en el entorno local del sincronizador, el comando sync también
 publica el índice de la empresa configurada por FTPS en el directorio privado de la API.
@@ -234,12 +227,9 @@ intercambio en dte_email. Odoo lo propone en Facturación Electrónica. Si el co
 principal está vacío, una casilla independiente permite copiar allí el correo DTE.
 La casilla viene marcada y se puede desmarcar antes de aplicar los cambios.
 
-### Verificación del lote privado
+### Migración del lote 20261125
 
-Ejecutar `python scripts/verify_nominas.py --profile PERFIL --bucket BUCKET` con boto3 y permisos de lectura y listado.
-La revisión descarga cada partición en memoria y comprueba gzip, RUT, DV, duplicados, ubicación, estructura básica, totales y copia del manifiesto.
-El código de salida es 1 si el lote falla o si falta la copia de la versión. No modifica S3.
-El cargador comprueba los archivos locales antes de iniciar la transferencia. Usar una versión nueva para cada reconstrucción.
+El ZIP conserva las 1.000 particiones originales y el manifiesto activo. Se detectó un RUT inválido en la partición 297 que el endpoint rechaza. Las reconstrucciones nuevas exigen validación completa. La copia de recuperación debe coincidir con SHA-256 `c028e519a10bfd77fd91f93a15b43f1764db14218f5e98fe5ddd8bd78d3d9f8b`.
 
 ### Auditoría de consultas por RUT
 
