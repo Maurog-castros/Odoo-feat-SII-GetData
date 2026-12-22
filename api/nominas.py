@@ -1,21 +1,16 @@
-"""Lectura por RUT de las nóminas del SII publicadas como shards gzip en S3 privado.
-
-Configuración en ../.sii-private/.siis3.json (fuera del repositorio):
-{"bucket": "...", "region": "us-east-1", "prefix": "nominas/",
- "access_key_id": "...", "secret_access_key": "..."}
-session_token es opcional (credenciales temporales, solo para pruebas).
-Las credenciales son de un usuario IAM con s3:GetObject sobre <prefix>* únicamente.
-"""
+"""Consulta el ZIP privado del hosting. S3 solo se usa con configuración explícita para comparar lotes."""
 
 import datetime
 import gzip
 import hashlib
 import hmac
 import json
+import os
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from collections import OrderedDict
 from pathlib import Path
 
@@ -24,7 +19,7 @@ try:
 except ImportError:
     import dte_index
 
-CONFIG = Path(__file__).resolve().parent.parent / ".sii-private" / ".siis3.json"
+ARCHIVE = Path(__file__).resolve().parent.parent / ".sii-private" / "nominas.zip"
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 MANIFEST_TTL = 600
 SHARD_CACHE = 4
@@ -33,7 +28,9 @@ _manifest = {"at": 0.0, "data": None}
 _shards = OrderedDict()
 
 
-def load_config(path=CONFIG):
+def load_config(path=None):
+    if path is None:
+        return {"archive": ARCHIVE, "prefix": "nominas/"}
     config = json.loads(Path(path).read_text(encoding="utf-8"))
     missing = {"bucket", "region", "prefix", "access_key_id", "secret_access_key"} - config.keys()
     if missing:
@@ -90,11 +87,12 @@ def manifest(config):
 
 
 def shard(config, version, number):
-    cache_key = (version, number)
+    cache_key = (config.get("generation"), version, number)
     if cache_key in _shards:
         _shards.move_to_end(cache_key)
         return _shards[cache_key]
-    data = fetch(config, f"{config['prefix']}{version}/{number:03d}.jsonl.gz")
+    key = f"{config['prefix']}{version}/{number:03d}.jsonl.gz"
+    data = config["zip"].read(key) if "zip" in config else fetch(config, key)
     if data is None:
         raise LookupError(f"Falta el shard {number:03d} de la versión {version}")
     records, repeated = {}, set()
@@ -137,11 +135,26 @@ def to_response(item, info):
     }
 
 
+def find_record(rut, config, info):
+    number = int(rut.split("-")[0]) % info["shards"]
+    return shard(config, info["version"], number).get(rut)
+
+
 def lookup(rut, config=None):
     """rut normalizado (12345678-K). Devuelve la ficha o None si no está en la nómina."""
     config = config or load_config()
-    info = manifest(config)
-    item = shard(config, info["version"], int(rut.split("-")[0]) % info["shards"]).get(rut)
+    if "archive" in config:
+        # Un solo descriptor conserva la misma generación incluso durante un reemplazo.
+        with Path(config["archive"]).open("rb") as stream, zipfile.ZipFile(stream) as archive:
+            info = json.loads(archive.read("nominas/manifest.json"))
+            if info["source"] != "SII_NOMINAS_PJ" or not 1 <= info["shards"] <= 10000:
+                raise ValueError("Manifiesto inválido")
+            stat = os.fstat(stream.fileno())
+            local = dict(config, zip=archive, generation=(stat.st_dev, stat.st_ino, stat.st_mtime_ns))
+            item = find_record(rut, local, info)
+    else:
+        info = manifest(config)
+        item = find_record(rut, config, info)
     if not item or item.get("rut") != rut:
         return None
     response = to_response(item, info)

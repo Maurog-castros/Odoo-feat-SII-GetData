@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from api import access, nominas
 from api import passenger_wsgi as api
-from scripts import build_nominas
+from scripts import build_nominas, package_nominas
 
 NAMES = ("RUT\tDV\tCOD_SUBTIPO\tRAZON_SOCIAL\tFECHA_INICIO_VIG\tFECHA_TG_VIG\n"
          "97004000\t5\t218\tBANCO DE PRUEBA\t01-01-1993\t\n"
@@ -90,6 +90,17 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(bank["addresses"][1]["commune"], "Vina Del Mar")
         self.assertEqual([a["code"] for a in bank["activities"]], ["641910", "641990"])
         self.assertTrue(all("is_primary" not in a for a in bank["activities"]))
+
+    def test_private_archive_without_network(self):
+        target = Path(self.out).parent / "nominas.zip"
+        package_nominas.package(self.out, target)
+        with patch.object(nominas, "ARCHIVE", target), patch.object(nominas, "fetch",
+                side_effect=AssertionError("Acceso externo")):
+            self.assertEqual(nominas.lookup("97004000-5")["business_name"], "BANCO DE PRUEBA")
+            self.assertIsNone(nominas.lookup("97004001-3"))
+            target.write_bytes(b"invalid")
+            with self.assertRaises(zipfile.BadZipFile):
+                nominas.lookup("97004000-5")
 
     def test_lookup_reads_manifest_and_shard(self):
         root = self.out
